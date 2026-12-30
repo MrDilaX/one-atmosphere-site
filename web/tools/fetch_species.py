@@ -9,9 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../
 from fetch_data import RangeFile, url
 VARS = ["SSEXTTAU", "DUEXTTAU", "OCEXTTAU", "BREXTTAU", "BCEXTTAU", "SUEXTTAU", "NIEXTTAU"]
 
-def one(t, out):
-    p = os.path.join(out, f"{t:%Y%m%d_%H%M}.npz")
-    if os.path.exists(p): return
+def read(t):
     r = {}
     with h5py.File(RangeFile(url(t)), "r") as h:
         u = h["time"].attrs["units"]; u = u.decode() if isinstance(u, bytes) else str(u)
@@ -21,6 +19,12 @@ def one(t, out):
             a = h[v][0].astype("f4")
             assert a.shape == (721, 1152) and np.isfinite(a).all() and a.min() > -1e-3 and a.max() < 100, (v, t)
             r[v] = a.astype("f2")
+    return r
+
+def one(t, out):
+    p = os.path.join(out, f"{t:%Y%m%d_%H%M}.npz")
+    if os.path.exists(p): return
+    r = read(t)
     np.savez(p + ".tmp.npz", **r); os.replace(p + ".tmp.npz", p)
     print(t, flush=True)
 

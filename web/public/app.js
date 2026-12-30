@@ -3,8 +3,13 @@ const fail = m => { $('fail').textContent = m; $('fail').hidden = false; throw E
 if (!gl) fail('This globe needs WebGL 2, which this browser does not provide.');
 const get = async u => { const r = await fetch(u); if (!r.ok) throw Error(u + ' ' + r.status); return r; };
 const [LAYERS, TIMES] = await Promise.all(['/layers.json', '/data/times.json'].map(u => get(u).then(r => r.json()))).catch(() => fail('The aerosol data could not be loaded. Reload to try again.'));
-const N = LAYERS.length, NT = TIMES.length, GW = 1152, GH = 721, SLOTS = 6, HEAD = 2.25, DIST = 7, RAD = Math.PI / 180;
+const N = LAYERS.length, NT = TIMES.length, SLOTS = 6, HEAD = 2.25, DIST = 7, RAD = Math.PI / 180;
 const when = TIMES.map(s => new Date(`${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}T${s.slice(9, 11)}:${s.slice(11)}:00Z`));
+
+/* ---------- quality tier: 'lo' = quarter-size data, simpler shader, 30 fps ---------- */
+const params = new URLSearchParams(location.search), forced = ['lo', 'hi'].includes(params.get('q')) ? params.get('q') : null;
+let tier = forced || (navigator.connection?.saveData || navigator.deviceMemory <= 3 || gl.getParameter(gl.MAX_TEXTURE_SIZE) < 8192 ? 'lo' : 'hi');
+let GW, GH; const setGrid = () => { [GW, GH] = tier === 'lo' ? [576, 361] : [1152, 721]; }; setGrid();
 
 /* ---------- colour ramps: interpolated in OKLab, square-root scale ---------- */
 const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
@@ -24,9 +29,8 @@ const over = (j, i) => [4, 6, 17].map((o, k) => { const a = lut[(j * 256 + i) * 
 const FS = `#version 300 es
 precision highp float; precision highp sampler2DArray;
 uniform vec2 C; uniform float R, lat0, lon0, tmix; uniform vec3 rim;
-uniform float w[${N}]; uniform vec2 slot[${N}]; uniform int fine; uniform float nightOn;
+uniform float w[${N}]; uniform vec2 slot[${N}]; uniform int fine; uniform float nightOn; uniform vec2 G;
 uniform sampler2D night, lut; uniform sampler2DArray data; out vec4 o;
-const vec2 G = vec2(${GW}., ${GH}.);
 float lin(vec2 p, float z){ return texture(data, vec3(p / G, z)).r; }
 float cub(vec2 p, float z){                       // Catmull-Rom through the grid values, 9 taps
   vec2 c = floor(p - .5) + .5, f = p - c;
@@ -37,7 +41,8 @@ float cub(vec2 p, float z){                       // Catmull-Rom through the gri
     + (lin(vec2(p0.x, p3.y), z) * a.x + lin(vec2(pm.x, p3.y), z) * m.x + lin(p3, z) * e.x) * e.y);
 }
 float edge(vec2 p, vec2 m, float z){              // near the limb a pixel spans several cells: average along it
-  float s = 0.; for (int k = -3; k <= 3; k++) { float v = lin(p + m * float(k) / 7., z); s += v; } return s / 7.;
+  if (fine < 0) return (lin(p - m * .3, z) + lin(p + m * .3, z)) * .5;
+  float s = 0.; for (int k = -3; k <= 3; k++) s += lin(p + m * float(k) / 7., z); return s / 7.;
 }
 float samp(vec2 p, vec2 m, float mu, float z){ return mu < .45 ? edge(p, m, z) : fine == 1 ? cub(p, z) : lin(p, z); }
 float hash(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
@@ -54,11 +59,12 @@ void main(){
   float u2 = fract(uv.x + .5) - .5; vec2 dx = dFdx(uv), dy = dFdy(uv);
   float ax = dFdx(u2), ay = dFdy(u2); if (abs(ax) < abs(dx.x)) dx.x = ax; if (abs(ay) < abs(dy.x)) dy.x = ay;
   vec3 col = vec3(.016, .023, .066);
+  if (r > 1.35) { o = vec4(0., 0., 0., 1.); return; }
   if (r < 1. + px) {
     vec3 n = textureGrad(night, uv, dx, dy).rgb;
     float dark = clamp(1. - (n.r * 255. - 40.) / 60., 0., 1.); n.r *= 1. - .24 * dark; n.b *= 1. - .08 * dark;
     col = mix(col, n, nightOn) * 1.12 * (.55 + .45 * sqrt(mu));
-    vec2 g = vec2(uv.x * G.x + .5, uv.y * 720. + .5);
+    vec2 g = vec2(uv.x * G.x + .5, uv.y * (G.y - 1.) + .5);
     vec2 mx = dx * G, my = dy * G, m = dot(mx, mx) > dot(my, my) ? mx : my; vec3 sum = vec3(0.); float wt = 0., clear = 1.;
     for (int i = 0; i < ${N}; i++) { if (w[i] < .002) continue;
       float a = samp(g, m, mu, slot[i].x), c = samp(g, m, mu, slot[i].y);
@@ -75,32 +81,38 @@ const pr = gl.createProgram();
 gl.attachShader(pr, sh(gl.VERTEX_SHADER, `#version 300 es
 void main(){ gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0, 1); }`));
 gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); gl.useProgram(pr); gl.bindVertexArray(gl.createVertexArray());
-const U = n => gl.getUniformLocation(pr, n), u = Object.fromEntries(['C', 'R', 'lat0', 'lon0', 'tmix', 'rim', 'w', 'slot', 'fine', 'nightOn', 'night', 'lut', 'data'].map(n => [n, U(n)]));
+const U = n => gl.getUniformLocation(pr, n), u = Object.fromEntries(['C', 'R', 'lat0', 'lon0', 'tmix', 'rim', 'w', 'slot', 'fine', 'G', 'nightOn', 'night', 'lut', 'data'].map(n => [n, U(n)]));
 const par = (t, f, s, w) => { gl.texParameteri(t, gl.TEXTURE_MIN_FILTER, f); gl.texParameteri(t, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(t, gl.TEXTURE_WRAP_S, s); gl.texParameteri(t, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); };
 gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-const tNight = gl.createTexture(), tLut = gl.createTexture(), tData = gl.createTexture();
+const tNight = gl.createTexture(), tLut = gl.createTexture(); let tData = null;
 gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tNight); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array(3)); par(gl.TEXTURE_2D, gl.LINEAR, gl.REPEAT);
 gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tLut); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, N, 0, gl.RGBA, gl.UNSIGNED_BYTE, lut); par(gl.TEXTURE_2D, gl.LINEAR, gl.CLAMP_TO_EDGE);
-gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tData); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.R8, GW, GH, N * SLOTS); par(gl.TEXTURE_2D_ARRAY, gl.LINEAR, gl.REPEAT);
+const allocData = () => { if (tData) gl.deleteTexture(tData); tData = gl.createTexture(); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tData); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.R8, GW, GH, N * SLOTS); par(gl.TEXTURE_2D_ARRAY, gl.LINEAR, gl.REPEAT); gl.uniform2f(u.G, GW, GH); };
+allocData();
 gl.uniform1i(u.night, 0); gl.uniform1i(u.lut, 1); gl.uniform1i(u.data, 2);
 let nightT = 0;
-{ const big = gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 8192 && Math.min(screen.width, screen.height) * devicePixelRatio > 1100 && !matchMedia('(pointer:coarse)').matches;
-  get(`/night-${big ? 8192 : 4096}.webp`).then(r => r.blob()).then(createImageBitmap).then(b => { gl.activeTexture(gl.TEXTURE0); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, b); gl.generateMipmap(gl.TEXTURE_2D); par(gl.TEXTURE_2D, gl.LINEAR_MIPMAP_LINEAR, gl.REPEAT);
-    const x = gl.getExtension('EXT_texture_filter_anisotropic'); if (x) gl.texParameterf(gl.TEXTURE_2D, x.TEXTURE_MAX_ANISOTROPY_EXT, 8); b.close(); nightT = performance.now(); dirty = true; }).catch(console.error); }
+{ const big = tier === 'hi' && gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 8192 && Math.min(screen.width, screen.height) * devicePixelRatio > 1100 && !matchMedia('(pointer:coarse)').matches;
+  get(`/night-${tier === 'lo' ? 2048 : big ? 8192 : 4096}.webp`).then(r => r.blob()).then(createImageBitmap).then(b => { gl.activeTexture(gl.TEXTURE0); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, b); gl.generateMipmap(gl.TEXTURE_2D); par(gl.TEXTURE_2D, gl.LINEAR_MIPMAP_LINEAR, gl.REPEAT);
+    const x = gl.getExtension('EXT_texture_filter_anisotropic'); if (x) gl.texParameterf(gl.TEXTURE_2D, x.TEXTURE_MAX_ANISOTROPY_EXT, tier === 'lo' ? 2 : 8); b.close(); nightT = performance.now(); dirty = true; }).catch(console.error); }
 
 /* ---------- data streaming ---------- */
 const blobs = new Map(), slots = Array.from({ length: N }, () => Array(SLOTS).fill(null)), pending = new Set();
-const file = (j, i) => { const k = j * 1000 + i; if (!blobs.has(k)) { const p = get(`/data/${LAYERS[j].id}/${TIMES[i]}.webp`).then(r => r.blob()); p.catch(() => blobs.delete(k)); blobs.set(k, p); } return blobs.get(k); };
+const file = (j, i) => { const k = j * 1000 + i; if (!blobs.has(k)) { const p = get(`/data/${tier === 'lo' ? 'lo/' : ''}${LAYERS[j].id}/${TIMES[i]}.webp`).then(r => r.blob());
+  if (blobs.size > (tier === 'lo' ? 60 : 400)) blobs.delete(blobs.keys().next().value); p.catch(() => blobs.delete(k)); blobs.set(k, p); } return blobs.get(k); };
 const has = (j, i) => slots[j][i % SLOTS]?.i === i;
 let want = 0;
+const bitmap = b => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }).catch(() => createImageBitmap(b));   // older Safari rejects options
 async function load(j, i) {
-  const k = j * 1000 + i; if (has(j, i) || pending.has(k)) return; pending.add(k);
-  try { const b = await createImageBitmap(await file(j, i), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-    if (i < want || i > want + 4) { b.close(); return; }      // no longer needed after a scrub
+  const k = j * 1000 + i, t0 = tier; if (has(j, i) || pending.has(k)) return; pending.add(k);
+  try { const b = await bitmap(await file(j, i));
+    if (i < want || i > want + 4 || t0 !== tier) { b.close(); return; }      // no longer needed after a scrub
     const s = i % SLOTS; slots[j][s]?.b.close(); slots[j][s] = { i, b };
     gl.activeTexture(gl.TEXTURE2); gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, j * SLOTS + s, GW, GH, 1, gl.RED, gl.UNSIGNED_BYTE, b); dirty = true;
   } catch (e) { console.warn(e); await new Promise(r => setTimeout(r, 1500)); } finally { pending.delete(k); }
 }
+
+window.__info = () => [tier, scale.toFixed(2)].join('@');
+function setTier(t) { tier = t; setGrid(); for (const row of slots) row.forEach((s, k) => { s?.b.close(); row[k] = null; }); blobs.clear(); allocData(); dirty = true; }
 
 /* ---------- state ---------- */
 let sel = 0, wCur = LAYERS.map((_, i) => +(i === 0)), T = 0, shown = { i: 0, f: 0 }, playing = !matchMedia('(prefers-reduced-motion:reduce)').matches, spinning = playing, dirty = true;
@@ -126,15 +138,22 @@ function pick(j, first) {
 $('time').max = NT - 1;
 for (let i = 0; i < 5; i++) { const s = document.createElement('span'); s.textContent = fmtDay(when[Math.round(i * (NT - 1) / 4)]); $('days').append(s); }
 const setPlay = p => { playing = p; if (!p) spinning = false; $('play').className = p ? '' : 'paused'; $('play').setAttribute('aria-label', p ? 'Pause' : 'Play'); dirty = true; };
-$('play').onclick = () => { setPlay(!playing); if (playing) spinning = true; };
+$('play').onclick = () => { setPlay(!playing); if (playing) { spinning = true; hold = 9; } };
 $('time').oninput = e => { T = +e.target.value; setPlay(false); };
 addEventListener('keydown', e => { if (e.code === 'Space' && !e.target.closest('button')) { e.preventDefault(); $('play').click(); }
   if (e.target === $('gl')) { const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key]; if (k) { e.preventDefault(); spinning = false; fly = null; vel = [k[0] * .7, k[1] * .7]; dirty = true; }
     if (e.key === '+' || e.key === '=') zoomT = Math.min(5, zoomT * 1.25); if (e.key === '-') zoomT = Math.max(1, zoomT / 1.25); dirty = true; } });
 
 /* ---------- view, picking ---------- */
-let V = {};
-function resize() { const d = Math.min(devicePixelRatio || 1, 2), W = innerWidth, H = innerHeight, c = $('gl'); c.width = Math.round(W * d); c.height = Math.round(H * d);
+let V = {}, scale = Math.min(devicePixelRatio || 1, tier === 'lo' ? 1.5 : 2), ceiling = scale, pace = [], raises = 0;
+// Watch real frame times; trade sharpness for smoothness, then drop to the light tier.
+function adapt(ms) {
+  if (document.hidden || ms > 400) { pace = []; return; }
+  if (pace.push(ms) < 24) return; const m = pace.sort((a, b) => a - b)[14]; pace = []; const lo = tier === 'lo', slow = lo ? 43 : 27, floor = lo ? .6 : 1;
+  if (m > slow) { if (scale > floor) { ceiling = scale; scale = Math.max(floor, scale * Math.max(.6, Math.sqrt(slow / m))); raises++; resize(); } else if (!lo && !forced) { setTier('lo'); scale = Math.min(scale, 1); resize(); } }
+  else if (m < slow * .7 && scale * 1.15 < ceiling && raises < 4) { scale *= 1.15; resize(); }
+}
+function resize() { const d = scale, W = innerWidth, H = innerHeight, c = $('gl'); c.width = Math.round(W * d); c.height = Math.round(H * d);
   const stack = W <= 820 || W <= H;
   if (stack) { const top = $('about').getBoundingClientRect().bottom + 12, bot = $('foot').getBoundingClientRect().top - 12; V = { d, x: W / 2, y: (top + bot) / 2, r: Math.max(90, Math.min(W * .47, (bot - top) / 2)) }; }
   else { const left = Math.min(390, W * .36); V = { d, r: Math.min(H * .455, (W - left) * .47), y: H / 2 }; V.x = Math.max(W / 2, left + V.r); }
@@ -144,9 +163,9 @@ const R = () => V.r * zoom;
 function pickLL(x, y) { const q = [(x - V.x) / R(), (V.y - y) / R()], F = Math.sqrt(DIST * DIST - 1), n = Math.hypot(...q, F), d = [q[0] / n, q[1] / n, -F / n], b = DIST * d[2], k = b * b - DIST * DIST + 1; if (k < 0) return null;
   const t = -b - Math.sqrt(k), X = t * d[0], Y = t * d[1], Z = DIST + t * d[2];
   let o = lon + Math.atan2(X, Z * Math.cos(lat) - Y * Math.sin(lat)); o = Math.atan2(Math.sin(o), Math.cos(o)); return [Math.asin(Y * Math.cos(lat) + Z * Math.sin(lat)) / RAD, o / RAD]; }
-const pc = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });
+const pc = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
 const at = (j, i, x, y) => { const s = slots[j][i % SLOTS]; if (s?.i !== i) return null; pc.drawImage(s.b, -x, -y); return (pc.getImageData(0, 0, 1, 1).data[1] / 255) ** 2 * HEAD * LAYERS[j].max; };
-function value(j, la, lo) { const x = Math.round((lo + 180) / .3125) % GW, y = Math.round((90 - la) * 4), a = at(j, shown.i, x, y), b = at(j, Math.min(shown.i + 1, NT - 1), x, y); return a === null || b === null ? null : a + (b - a) * shown.f; }
+function value(j, la, lo) { const x = Math.round((lo + 180) / 360 * GW) % GW, y = Math.round((90 - la) / 180 * (GH - 1)), a = at(j, shown.i, x, y), b = at(j, Math.min(shown.i + 1, NT - 1), x, y); return a === null || b === null ? null : a + (b - a) * shown.f; }
 let mouse = null;
 function probe() { const p = $('probe'), g = mouse && pickLL(...mouse); if (!g) { p.hidden = true; return; }
   const [la, lo] = g, rows = LAYERS.map((L, j) => on(j) && [L, value(j, la, lo)]).filter(r => r && r[1] !== null).sort((a, b) => b[1] - a[1]).slice(0, 3); if (!rows.length) return;
@@ -166,10 +185,10 @@ $('gl').addEventListener('wheel', e => { e.preventDefault(); zoomT = Math.min(5,
 const clampLat = x => Math.min(1.45, Math.max(-1.45, x));
 
 /* ---------- frame loop ---------- */
-const RATE = 135 / 24; let prev = 0, lab0 = '', waitT = 0;
+const RATE = 135 / 24; let prev = 0, lab0 = '', waitT = 0, drew = false, hold = 0;
 function tick(now) {
-  requestAnimationFrame(tick); const dt = Math.min((now - prev) / 1000, .1); prev = now; const L = cur();
-  let next = T; if (playing) { next = T + dt * RATE; if (next >= NT - 1) next = 0; }
+  requestAnimationFrame(tick); if (tier === 'lo' && now - prev < 30) return; const dt = Math.min((now - prev) / 1000, .1); if (drew) adapt(now - prev); drew = false; prev = now; const L = cur();
+  let next = T; if (playing) { next = T + dt * RATE * (tier === 'lo' && sel === N ? .5 : 1); if (T >= NT - 1) { hold += dt; next = NT - 1; if (hold > 1.5) next = 0; } else { hold = 0; next = Math.min(next, NT - 1); } }
   want = Math.min(Math.floor(next), NT - 2); let ready = true;
   for (let j = 0; j < N; j++) if (on(j)) { for (let k = 0; k < (playing ? 5 : 2); k++) if (want + k < NT) load(j, want + k); if (playing && ready) for (let k = 5; k < 13; k++) file(j, (want + k) % NT); if (!has(j, want) || !has(j, want + 1)) ready = false; }
   if (ready) { if (T !== next || shown.i !== want || shown.f !== next - want) dirty = true; T = next; shown = { i: want, f: T - want }; waitT = 0; } else waitT += dt;
@@ -184,10 +203,11 @@ function tick(now) {
   if (Math.abs(zoomT - zoom) > .001) { zoom += (zoomT - zoom) * Math.min(1, dt * 9); dirty = true; }
   $('ui').classList.toggle('zoomed', zoomT > 1.05);
   const nOn = nightT ? Math.min(1, (now - nightT) / 700) : 0; if (nOn < 1 && nightT) dirty = true;
-  if (!dirty) return; dirty = false;
-  const d = V.d, c = $('gl'); gl.viewport(0, 0, c.width, c.height);
+  if (!dirty) return; dirty = false; drew = true;
+  const d = V.d, c = $('gl'); gl.viewport(0, 0, c.width, c.height); const e = R() * d * 1.12, cx = V.x * d, cy = c.height - V.y * d;
+  gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.floor(cx - e), Math.floor(cy - e), Math.ceil(2 * e), Math.ceil(2 * e));
   gl.uniform2f(u.C, V.x * d, c.height - V.y * d); gl.uniform1f(u.R, R() * d); gl.uniform1f(u.lat0, lat); gl.uniform1f(u.lon0, Math.atan2(Math.sin(lon), Math.cos(lon)));
-  gl.uniform1f(u.tmix, shown.f); gl.uniform3fv(u.rim, rim); gl.uniform1fv(u.w, wCur); gl.uniform1f(u.nightOn, nOn); gl.uniform1i(u.fine, wCur.filter(v => v > .002).length < 3 ? 1 : 0);
+  gl.uniform1f(u.tmix, shown.f); gl.uniform3fv(u.rim, rim); gl.uniform1fv(u.w, wCur); gl.uniform1f(u.nightOn, nOn); gl.uniform1i(u.fine, tier === 'lo' ? -1 : wCur.filter(v => v > .002).length < 3 ? 1 : 0);
   gl.uniform2fv(u.slot, wCur.flatMap((_, j) => [j * SLOTS + shown.i % SLOTS, j * SLOTS + (shown.i + 1) % SLOTS])); gl.drawArrays(gl.TRIANGLES, 0, 3);
   const w = when[Math.round(T)], s = w.toISOString(); if (s !== lab0) { lab0 = s; $('date').textContent = `${fmtDay(w)} ${w.getUTCFullYear()}`; $('hour').textContent = s.slice(11, 16) + ' UTC'; $('time').setAttribute('aria-valuetext', `${fmtDay(w)} ${s.slice(11, 16)} UTC`); }
   if (document.activeElement !== $('time') || playing) $('time').value = T; $('time').style.setProperty('--p', T / (NT - 1) * 100 + '%');
@@ -195,4 +215,8 @@ function tick(now) {
 }
 const start = [...LAYERS, ALL].findIndex(L => '#' + L.id === location.hash); pick(start < 0 ? 0 : start, true);
 if (start > 0) { lat = cur().home[0] * RAD; lon = cur().home[1] * RAD; rim = [...cur().rim]; }
+const end = when[NT - 1]; $('latest').textContent = `Newest field: ${fmtDay(end)} ${end.toISOString().slice(11, 16)} UTC. `;
+// A tab left open picks up newly deployed fields when it is next looked at.
+let born = Date.now(); document.addEventListener('visibilitychange', async () => { if (document.hidden || Date.now() - born < 36e5) return; born = Date.now();
+  const t = await get('/data/times.json').then(r => r.json()).catch(() => null); if (t && t[t.length - 1] !== TIMES[NT - 1]) location.reload(); });
 setPlay(playing); resize(); document.fonts.ready.then(resize); requestAnimationFrame(t => { prev = t; tick(t); });
