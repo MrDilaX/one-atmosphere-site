@@ -14,6 +14,8 @@ leave the build command empty and use `npx wrangler deploy`.
 `.github/workflows/aerosol-live.yml` runs every 3 hours, fetches NASA's newest fields and redeploys.
 It needs the repository secret `CLOUDFLARE_API_TOKEN` (Cloudflare's "Edit Cloudflare Workers" template), plus
 `CLOUDFLARE_ACCOUNT_ID` if the token can see several accounts, and it only runs from the default branch.
+NASA's server can be slow, so each run downloads newest first for up to 15 minutes, publishes the unbroken stretch it
+has (at least 3 days), and later runs extend it back to 17 days.
 Once it is on, let it do every deploy: the data in this repository is a fixed December 2026 seed, so
 `npm run deploy` or Workers Builds would put that older period back until the next update.
 

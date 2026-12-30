@@ -16,7 +16,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -31,7 +31,9 @@ jobs:
       - if: steps.ready.outputs.ok
         uses: actions/cache/restore@v6
         with:
-          path: web/public/data
+          path: |
+            web/public/data
+            web/.deployed
           key: aerosol-data-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: aerosol-data-
       - if: steps.ready.outputs.ok
@@ -51,9 +53,12 @@ jobs:
           [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || unset CLOUDFLARE_ACCOUNT_ID
           npm ci --no-audit --no-fund
           npx wrangler deploy
-      # Saved only after a successful deploy, so a failed deploy is retried on the next run.
-      - if: steps.deploy.outcome == 'success' && steps.data.outputs.changed == 'true'
+          echo "${{ steps.data.outputs.window }}" > .deployed
+      # Downloads are kept even if a later step fails; .deployed only changes after a successful deploy.
+      - if: always() && steps.ready.outputs.ok && (steps.data.outputs.changed == 'true' || steps.data.outcome == 'failure')
         uses: actions/cache/save@v6
         with:
-          path: web/public/data
+          path: |
+            web/public/data
+            web/.deployed
           key: aerosol-data-${{ github.run_id }}-${{ github.run_attempt }}
