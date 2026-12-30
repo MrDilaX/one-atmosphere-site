@@ -1,5 +1,6 @@
 """Bring public/data up to NASA's newest GEOS-FP fields, keeping a 136-step (17-day) window.
-Only missing fields are downloaded. If NASA skipped a field, the window starts after the gap,
+Only missing fields are downloaded, newest first, for at most BUDGET_MIN minutes; whatever is
+complete by then is published and the next run extends the window further back. If NASA skipped a field, the window starts after the gap,
 so playback never blends across missing data. Prints changed=true|false for GitHub Actions."""
 import json, os, re, sys, time
 from concurrent.futures import ThreadPoolExecutor
@@ -8,7 +9,7 @@ import requests
 from encode import LAYERS, OUT, paths, write
 from fetch_species import read
 from fetch_data import ROOT                    # path set up by fetch_species
-N, KEEP, MIN, FMT, H3 = int(os.environ.get("WINDOW", 136)), 16, 24, "%Y%m%d_%H%M", timedelta(hours=3)
+N, KEEP, MIN, FMT, H3 = int(os.environ.get("WINDOW", 136)), 16, int(os.environ.get("MIN_STEPS", 24)), "%Y%m%d_%H%M", timedelta(hours=3)
 
 def listing(day):
     for k in range(5):
@@ -22,8 +23,13 @@ def listing(day):
             time.sleep(2 ** k)
 
 def have(t): return all(os.path.exists(p) for p in paths(f"{t:{FMT}}"))
+STOP = time.monotonic() + 60 * float(os.environ.get("BUDGET_MIN", 15))
 def fetch(t):
-    write(read(t), f"{t:{FMT}}"); print("added", t, flush=True)
+    if time.monotonic() > STOP: return 0
+    s = time.monotonic()
+    try: write(read(t), f"{t:{FMT}}")
+    except (OSError, AssertionError) as e: print("skipped", t, repr(e)[:200], flush=True); return 0
+    print("added", t, f"{time.monotonic() - s:.0f}s", flush=True); return 1
 
 def main():
     today = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -34,18 +40,25 @@ def main():
     while t in avail and len(win) < N: win.append(t); t -= H3
     win.reverse()
     if len(win) < MIN: sys.exit(f"only {len(win)} unbroken steps available; keeping the current site")
-    todo = [t for t in win if not have(t)]
-    with ThreadPoolExecutor(4) as ex: list(ex.map(fetch, todo))
+    first = win[0]; todo = [t for t in win if not have(t)]
+    with ThreadPoolExecutor(4) as ex: got = sum(ex.map(fetch, reversed(todo)))
+    done = [t for t in win if have(t)]             # newest unbroken stretch that is fully downloaded
+    k = len(done) - 1
+    while k > 0 and done[k] - done[k - 1] == H3: k -= 1
+    win = done[k:]
+    if len(win) < MIN: sys.exit(f"only {len(win)} unbroken steps downloaded so far; keeping the current site")
     f = f"{OUT}/data/times.json"; new = [f"{t:{FMT}}" for t in win]
-    old = json.load(open(f)) if os.path.exists(f) else []
+    mark = f"{OUT}/../.deployed"                   # written by the workflow after a successful deploy
+    old = open(mark).read().strip() if os.path.exists(mark) else ""
+    now = f"{new[0]} {new[-1]}"
     json.dump(new, open(f, "w"))
-    cut = f"{win[0] - KEEP * H3:{FMT}}"            # keep two extra days so open tabs do not break
+    cut = f"{first - KEEP * H3:{FMT}}"            # keep two extra days so open tabs do not break
     for L in LAYERS:
         for k in ("", "lo/"):
             d = f"{OUT}/data/{k}{L['id']}"
             for n in os.listdir(d):
                 if n.endswith(".webp") and (n[:-5] < cut or n[:-5] > new[-1]): os.remove(f"{d}/{n}")
-    print(f"{len(win)} steps, {new[0]} to {new[-1]}, {len(todo)} downloaded")
+    print(f"{len(win)} steps, {new[0]} to {new[-1]}, {got} downloaded, {len(todo) - got} still to fetch")
     if os.environ.get("GITHUB_OUTPUT"):
-        open(os.environ["GITHUB_OUTPUT"], "a").write(f"changed={'true' if new != old else 'false'}\nlatest={new[-1]}\n")
+        open(os.environ["GITHUB_OUTPUT"], "a").write(f"changed={'true' if now != old else 'false'}\nwindow={now}\n")
 main()
