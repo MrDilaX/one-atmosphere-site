@@ -44,6 +44,7 @@ jobs:
         run: pip install numpy h5py requests pillow
       - id: data
         if: steps.ready.outputs.ok
+        timeout-minutes: 22        # a hung download fails this step, so the save below still runs
         run: python tools/update_live.py
         working-directory: web
       - id: deploy
