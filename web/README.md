@@ -26,10 +26,11 @@ picks it from memory and texture limits, and switches at run time if frames are 
 Light-mode readings are slightly smoothed.
 
 ## Satellites
-`public/sats.js` works out each position in the browser (SGP4, satellite.js, MIT) from CelesTrak orbit data in `data/sats.json`.
+
+`public/js/satellites/` works out each position in the browser (SGP4, satellite.js, MIT) from CelesTrak orbit data in `data/sats.json`.
 `tools/fetch_sats.py` refreshes that file at most every 6 hours, during the live job. Heights above 1,900 km are drawn closer than they are.
 Wide and weather photos come straight from NASA GIBS: NOAA-20/21 (daily), GOES and Himawari (weather).
-Close-ups (`public/sharp.js`) come straight from Microsoft's Planetary Computer: Sentinel-2 (10 m) and Landsat 8/9 (30 m). The satellite's own cloud map picks the newest photo with at least 70 % clear ground. If that archive does not answer, the 30 m NASA GIBS pictures are used.
+Close-ups (`public/js/satellites/archive.js`) come straight from Microsoft's Planetary Computer: Sentinel-2 (10 m) and Landsat 8/9 (30 m). The satellite's own cloud map picks the newest photo with at least 70 % clear ground. If that archive does not answer, the 30 m NASA GIBS pictures are used.
 Time-lapse: one clear Sentinel-2 photo a year since 2015, from one orbit and map tile, near the same time of year where possible.
 Weather for Europe, Africa and the Indian Ocean is EUMETSAT's Meteosat, through `worker/index.js`. EUMETSAT asks sites not to send every visitor to its server, so a Durable Object fetches each 30 degree tile of a half-hourly frame at most once and allows about two requests a minute in total. When that allowance is used up, the older frame or a "try again later" message is shown. Never make the page ask EUMETSAT directly.
 Credits required on the page: "Contains modified Copernicus Sentinel data", "Contains modified EUMETSAT Meteosat data", and USGS for Landsat.
@@ -40,6 +41,7 @@ The place card lists the last 7 days of daylight passes that have a photo. "Repl
 Share links look like `#satellites/lat,lon/NOAA-21/2026-12-30T08:02Z`. The air reading uses the nearest 3-hourly field; its rank is against the whole globe at that time.
 
 ## Star background
+
 `stars.bin` holds 41,411 real stars to magnitude 8 (`stars-lo.bin`: 15,544 to magnitude 7, for light mode) and `milkyway.webp` the Milky Way.
 `tools/build_stars.py` builds them from the d3-celestial catalogue files (BSD-3-Clause, (c) 2015 Olaf Frohn; stars from ESA's Hipparcos catalogue).
 The patterns are real, but the view is wide-angle and drifts slowly with the globe, so it is not the exact sky behind Earth at the shown time.
@@ -48,13 +50,13 @@ The patterns are real, but the view is wide-angle and drifts slowly with the glo
 
 `public/layers.json` defines every layer: source file, variables, scale, colours and text. To add one, add an entry there.
 
-| Layer | GEOS-FP file | Variable | Averaging |
-|---|---|---|---|
-| Aerosols | `tavg3_2d_aer_Nx` | SS/DU/OC+BR/BC/SU/NI `EXTTAU` | 3 h |
-| Water vapour | `tavg1_2d_slv_Nx` | TQV | 1 h |
-| Rain and snow | `tavg1_2d_flx_Nx` | PRECTOT | 1 h |
-| Jet stream | `tavg1_2d_slv_Nx` | speed from U250, V250 | 1 h |
-| Carbon monoxide | `tavg3_2d_chm_Nx` | COCL | 3 h |
+| Layer           | GEOS-FP file      | Variable                      | Averaging |
+| --------------- | ----------------- | ----------------------------- | --------- |
+| Aerosols        | `tavg3_2d_aer_Nx` | SS/DU/OC+BR/BC/SU/NI `EXTTAU` | 3 h       |
+| Water vapour    | `tavg1_2d_slv_Nx` | TQV                           | 1 h       |
+| Rain and snow   | `tavg1_2d_flx_Nx` | PRECTOT                       | 1 h       |
+| Jet stream      | `tavg1_2d_slv_Nx` | speed from U250, V250         | 1 h       |
+| Carbon monoxide | `tavg3_2d_chm_Nx` | COCL                          | 3 h       |
 
 There is one step every 3 hours; the 1-hour means are centred on the same time as the 3-hour means, so rain between
 steps is not shown. Playback interpolates linearly between adjacent steps.
