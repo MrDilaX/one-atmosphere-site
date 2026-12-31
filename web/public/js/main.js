@@ -4,9 +4,10 @@ import { createAir } from './air.js';
 import { buildRamps, overDark } from './color.js';
 import { newestDaylight } from './daylight.js';
 import { ALL, SATS } from './groups.js';
+import { captioned, fileName, savePicture } from './picture.js';
 import { FULLSCREEN, globeFragment } from './shaders.js';
 import { createStars } from './stars.js';
-import { $, DIST, RAD, coords, dayName, get } from './util.js';
+import { $, DIST, RAD, coords, dayName, get, hourMinute } from './util.js';
 
 const gl = $('gl').getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
 const fail = (m) => {
@@ -224,6 +225,7 @@ function setTier(t) {
 }
 
 /* ---------- state ---------- */
+let bare = false; // menus hidden
 let sel = 0,
   wCur = LAYERS.map((_, i) => +(i === 0)),
   T = 0,
@@ -261,7 +263,7 @@ const openSky = () => {
   import('./satellites/index.js')
     .then((m) =>
       m.start({
-        view: () => ({ x: V.x, y: V.y, r: R(), lat, lon }),
+        view: () => ({ x: V.x, y: V.y, r: R(), lat, lon, density: snap ? V.d : 0 }),
         pickLL,
         kinds: SATS,
         kind: () => cur().kind,
@@ -398,6 +400,7 @@ $('time').oninput = (e) => {
   setPlay(false);
 };
 addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && bare) return setBare(false);
   if (e.code === 'Space' && !isSat() && !e.target.closest('button, input')) {
     e.preventDefault();
     $('play').click();
@@ -459,7 +462,8 @@ function resize() {
   c.width = Math.round(W * d);
   c.height = Math.round(H * d);
   const stack = W <= 820 || W <= H;
-  if (stack) {
+  if (bare) V = { d, x: W / 2, y: H / 2, r: Math.min(W, H) * (isSat() ? 0.38 : 0.46) };
+  else if (stack) {
     const top = $(isSat() ? 'find' : 'about').getBoundingClientRect().bottom + 12,
       bot = $('foot').getBoundingClientRect().top - 12;
     V = { d, x: W / 2, y: (top + bot) / 2, r: Math.max(90, Math.min(W * 0.47, (bot - top) / 2)) };
@@ -625,6 +629,7 @@ $('gl').addEventListener(
 const clampLat = (x) => Math.min(1.45, Math.max(-1.45, x));
 
 /* ---------- frame loop ---------- */
+let snap = null; // set while a picture is being saved: runs right after the frame is drawn
 const RATE = 135 / 24;
 let dayNow = 1,
   prev = 0,
@@ -725,7 +730,7 @@ function tick(now) {
   if (sat && sky && sky.frame(now, dt, dirty)) dirty = true;
   if (!dirty) return;
   dirty = false;
-  drew = true;
+  drew = !snap;
   const d = V.d,
     c = $('gl');
   gl.viewport(0, 0, c.width, c.height);
@@ -778,7 +783,108 @@ function tick(now) {
   if (document.activeElement !== $('time') || playing) $('time').value = T;
   $('time').style.setProperty('--p', (T / (NT - 1)) * 100 + '%');
   if (mouse) probe();
+  if (snap) {
+    snap();
+    snap = null;
+  }
 }
+
+/* ---------- full screen and saving ---------- */
+/* Draws one sharper frame, cuts out the globe and adds title, date, legend and credit */
+async function saveView() {
+  const span = 2.7 * V.r,
+    keep = scale,
+    limit = Math.min(4096, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)) / Math.max(innerWidth, innerHeight);
+  scale = Math.max(1, Math.min(limit, (tier === 'lo' ? 1080 : 2160) / Math.min(span, innerWidth)));
+  resize();
+  const canvas = await new Promise((done) => {
+    snap = () => {
+      const c = $('gl'),
+        d = V.d,
+        x = Math.max(0, V.x - span / 2) * d,
+        y = Math.max(0, V.y - span / 2) * d,
+        crop = [x, y, Math.min(c.width - x, span * d), Math.min(c.height - y, span * d)].map(Math.floor);
+      const picture = document.createElement('canvas');
+      [picture.width, picture.height] = crop.slice(2);
+      const g = picture.getContext('2d');
+      g.drawImage(c, ...crop, 0, 0, crop[2], crop[3]);
+      if (isSat()) g.drawImage($('sky'), ...crop, 0, 0, crop[2], crop[3]);
+      done(picture);
+    };
+    dirty = true;
+  });
+  scale = keep;
+  pace = [];
+  resize();
+  const L = cur(),
+    sat = isSat(),
+    time = sat && sky ? sky.time() : when[Math.round(T)],
+    ramp = (j) => Array.from({ length: 33 }, (_, i) => `rgb(${over(j, Math.min(255, i * 8))})`);
+  const legend = sat
+    ? null
+    : sel === N
+      ? {
+          label: 'Optical depth, zero to the value shown',
+          ramps: LAYERS.flatMap((l, j) =>
+            l.group === 'aerosol' ? [{ colours: ramp(j), ticks: [[0, `${l.name} ${l.max}+`]] }] : [],
+          ),
+        }
+      : {
+          label: L.label,
+          ramps: [
+            {
+              colours: ramp(sel),
+              ticks: L.ticks.map((v) => [
+                ((v - L.min) / (L.max - L.min)) ** (1 / L.power),
+                v === L.max ? v + '+' : String(v),
+              ]),
+            },
+          ],
+        };
+  const credit = sat
+    ? $('scredit').textContent
+    : 'Data: NASA GMAO GEOS-FP. Night lights: NASA Black Marble 2016. Stars: Hipparcos, d3-celestial.';
+  const caption = {
+    title: sel === N ? 'Aerosols together' : L.name,
+    subtitle: `${dayName(time)} ${time.getUTCFullYear()}, ${hourMinute(time)} UTC`,
+    legend,
+    credit: `${credit} ${location.host}`,
+  };
+  const all = [0, 0, canvas.width, canvas.height];
+  await savePicture(captioned(canvas, all, caption), fileName(L.id, time.toISOString().slice(0, 16)));
+}
+$('snap').onclick = async () => {
+  const b = $('snap');
+  b.disabled = true;
+  b.textContent = 'Saving';
+  try {
+    await saveView();
+    b.textContent = 'Saved';
+  } catch (e) {
+    console.warn(e);
+    b.textContent = 'Not saved, try again';
+  }
+  b.disabled = false;
+  setTimeout(() => {
+    b.textContent = 'Save picture';
+  }, 2500);
+};
+/* Hides the menus; also uses the browser's own full screen where it exists (not on iPhones) */
+function setBare(v) {
+  bare = v;
+  document.body.classList.toggle('bare', v);
+  $('leave').hidden = !v;
+  if (v) {
+    document.documentElement.requestFullscreen?.().catch(() => {});
+    $('gl').focus({ preventScroll: true });
+  } else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  resize();
+}
+$('full').onclick = () => setBare(true);
+$('leave').onclick = () => setBare(false);
+addEventListener('fullscreenchange', () => {
+  if (bare && !document.fullscreenElement) setBare(false);
+});
 const start = ITEMS.findIndex((L) => '#' + L.id === location.hash.split('/')[0]);
 pick(start < 0 ? 0 : start, true);
 if (start > 0 && cur().home) {

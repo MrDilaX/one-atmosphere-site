@@ -1,6 +1,6 @@
 /* Finds the photos for a place. Each finder resolves to a photo record:
      { layer, bb, time }     a NASA GIBS picture, or
-     { url, full, key }      any other picture,
+     { url, full, key }      any other picture, with its credit,
      with who, when, note, at (time taken) and pass (the overflight), or { none: 'reason' }.
    `me` is the card the search was started for; when current() differs, the card has changed and the search stops. */
 import { HALF, kmBox, newestClear, picture, recent } from './archive.js';
@@ -108,13 +108,14 @@ export function createPhotos({ sats, lite, current }) {
       layer: layerOf(x.who)[1],
       time: isoDay(x.t),
       url: picture(x, bb, px()),
-      full: picture(x, bb, 1000, 'png'),
+      full: picture(x, bb, 1000, lite() ? 'jpg' : 'png'),
       thumb: picture(x, bb, 96),
       pass,
       at: t,
       who: x.who,
       when: aboutTime(t),
       note: `10 km across, ${x.who.startsWith('Landsat') ? 30 : 10} m detail. ${extra}${credit(x.who)}`,
+      credit: credit(x.who),
     };
   }
   async function closeUp(la, lo, me) {
@@ -211,11 +212,11 @@ export function createPhotos({ sats, lite, current }) {
         key: id + t,
         url,
         full: url,
-        file: `meteosat-${isoDay(t)}.jpg`,
         at: t,
         who,
         when: `${dayName(d)} ${hourMinute(d)} UTC, ${min < 90 ? min + ' minutes' : Math.round(min / 60) + ' hours'} ago`,
         note: `About 1,300 km across. ${note}Contains modified EUMETSAT Meteosat data ${d.getUTCFullYear()}.`,
+        credit: `Contains modified EUMETSAT Meteosat data ${d.getUTCFullYear()}.`,
       };
     }
     return null;

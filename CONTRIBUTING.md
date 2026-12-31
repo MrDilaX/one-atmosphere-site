@@ -15,7 +15,7 @@ Run `npm run format` before you commit. GitHub runs the same checks on every pul
 
 - Show real data only. Interpolate only between neighbouring time steps.
 - Never make the page contact EUMETSAT directly. Its pictures go through `web/worker`, which limits the requests.
-- Keep the credit lines on the page; the data providers require them.
+- Keep the credit lines on the page and on saved pictures; the data providers require them.
 - Keep it usable on old phones: check your change with `?q=lo` at the end of the address.
 
 To add a data layer, add an entry to `web/public/layers.json` and fetch its fields with `web/tools/fetch_species.py`.

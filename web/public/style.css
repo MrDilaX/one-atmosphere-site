@@ -795,3 +795,144 @@ body.replay #scredit {
   min-width: 48px;
   text-align: left;
 }
+
+/* ---------- full screen and saving ---------- */
+#tools {
+  display: flex;
+  gap: 20px;
+  margin-top: 6px;
+}
+#tools button {
+  font-size: 15px;
+  min-height: 36px;
+}
+#tools button:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+#leave {
+  position: fixed;
+  right: 20px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  min-height: 44px;
+  font-size: 15px;
+  color: var(--dim);
+  text-shadow: 0 0 6px #000;
+}
+#leave:hover {
+  color: var(--ink);
+}
+body.bare #ui,
+body.bare #card,
+body.replay #tools {
+  display: none;
+}
+#card .shot img {
+  cursor: zoom-in;
+}
+.viewer {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  color: var(--ink);
+  background: #000;
+  overflow: hidden;
+}
+.viewer[open] {
+  display: flex;
+  flex-direction: column;
+}
+.viewer .stage {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  color: var(--dim);
+}
+.viewer .stage img {
+  grid-area: 1/1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+.viewer .bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0 24px;
+  padding: 8px 20px calc(8px + env(safe-area-inset-bottom));
+  background: #04080e;
+  z-index: 1;
+}
+.viewer .bar p {
+  font-size: 15px;
+  color: #c2ced8;
+}
+.viewer .buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+}
+.viewer button {
+  font-size: 15px;
+  min-height: 44px;
+}
+.viewer button:disabled {
+  color: var(--dim);
+  opacity: 0.5;
+}
+.viewer .x {
+  position: absolute;
+  top: calc(8px + env(safe-area-inset-top));
+  right: 8px;
+  width: 44px;
+  height: 44px;
+  font-size: 28px;
+  line-height: 1;
+  background: rgba(4, 8, 14, 0.7);
+  z-index: 2;
+}
+
+/* Beside "Fast-forward", so the satellite view needs no extra row */
+body.sat #tools {
+  justify-content: flex-end;
+  margin-top: -40px;
+  min-height: 40px;
+  pointer-events: none;
+}
+@media (max-height: 700px) and (max-aspect-ratio: 1/1) {
+  #text {
+    display: none;
+  }
+}
+@media (min-aspect-ratio: 1/1) and (max-height: 560px) {
+  #about,
+  #credit {
+    display: none;
+  }
+}
+@media (min-aspect-ratio: 1/1) and (max-height: 560px) {
+  #layers {
+    flex-flow: row wrap;
+    gap: 0 14px;
+    width: 330px;
+  }
+  #layers button {
+    font-size: 16px;
+    line-height: 1.5;
+  }
+  #scale {
+    margin-top: 4px;
+  }
+}

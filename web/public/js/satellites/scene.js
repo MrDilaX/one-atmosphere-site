@@ -49,7 +49,7 @@ export function createScene({ app, sats, state }) {
   }
   function draw(t) {
     const V = app.view(),
-      d = Math.min(devicePixelRatio || 1, 2),
+      d = V.density || Math.min(devicePixelRatio || 1, 2),
       W = innerWidth,
       H = innerHeight;
     if (cv.width !== Math.round(W * d) || cv.height !== Math.round(H * d)) {

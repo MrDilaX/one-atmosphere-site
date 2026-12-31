@@ -1,7 +1,9 @@
 /* The card for a place: photos, share links, air readings, time-lapse and the 7-day list. */
 import { HALF, clarity, kmBox, picture, recent, years } from './archive.js';
 import { covered, same, shot, src } from './gibs.js';
-import { coords, dayName, el, hourMinute } from '../util.js';
+import { openViewer } from './viewer.js';
+import { canRecord, captioned, fileName, record, saveBlob, savePhoto } from '../picture.js';
+import { coords, dayName, el, hourMinute, isoDay } from '../util.js';
 
 /* open(title) starts a new card and returns its number; current() is the number of the card on screen */
 export function createPlaceCard({ app, card, photos, open, current, select, replay }) {
@@ -25,6 +27,7 @@ export function createPlaceCard({ app, card, photos, open, current, select, repl
       wait = () => {
         const n = ++turn;
         shown = null;
+        film = null;
         pic.replaceChildren(el('span', 'Looking for the newest photo'));
         cap.textContent = note.textContent = '';
         acts.replaceChildren();
@@ -78,16 +81,59 @@ export function createPlaceCard({ app, card, photos, open, current, select, repl
       }
       const sh = el('button', 'Share');
       sh.onclick = () => share(r, sh);
-      const a = el('a', 'Open full size');
-      a.href = r.full || shot(r.layer, r.bb, r.time, 2048).replace('image/png', 'image/jpeg');
-      if (r.file) {
-        a.textContent = 'Save picture';
-        a.download = r.file;
-      }
-      a.target = '_blank';
-      a.rel = 'noopener';
-      acts.append(sh, a);
+      const big = el('button', 'Full screen');
+      big.onclick = view;
+      const down = el('button', 'Download');
+      down.onclick = () => download(down, () => savePhoto(fullUrl(r), captionOf(r), nameOf(r)));
+      acts.append(sh, big, down);
       if (r.at) airFor(r, n);
+    }
+    /* ---------- full screen and saving ---------- */
+    const title = name || coords(la, lo);
+    const fullUrl = (r) => r.full || shot(r.layer, r.bb, r.time, 2048).replace('image/png', 'image/jpeg');
+    const captionOf = (r) => {
+      const d = new Date(r.at ?? Date.parse(r.time)),
+        time = !r.at ? '' : `, ${r.pass ? 'about ' : ''}${hourMinute(d)} UTC`;
+      return {
+        title,
+        subtitle: `${r.who}, ${dayName(d)} ${d.getUTCFullYear()}${time}`,
+        credit: `${r.credit || 'Image: NASA Global Imagery Browse Services (GIBS).'} ${location.host}`,
+      };
+    };
+    const nameOf = (r) => fileName(title, r.who, isoDay(r.at ?? Date.parse(r.time)));
+    let film = null; // the time-lapse on show, if any: { frames, index() , set(i) }
+    function view() {
+      if (film) {
+        const items = film.frames.map(({ x, im }) => {
+          const r = { who: x.who, at: x.t, credit: film.credit };
+          return { url: im.src, image: im, caption: captionOf(r), name: nameOf(r) };
+        });
+        const { set, restore } = film;
+        set(film.index());
+        openViewer(items, film.index(), { film: true, onclose: (i) => (restore(), set(i)) });
+        return;
+      }
+      if (!shown) return;
+      const k = week.findIndex((w) => same(w.r, shown)),
+        list = k < 0 ? [shown] : week.map((w) => w.r);
+      const items = list.map((r) => ({ url: fullUrl(r), preview: src(r), caption: captionOf(r), name: nameOf(r) }));
+      openViewer(items, Math.max(k, 0), { onclose: (i) => i !== k && k >= 0 && me === current() && choose(i) });
+    }
+    async function download(b, save) {
+      const label = b.textContent;
+      b.disabled = true;
+      b.textContent = 'Saving';
+      try {
+        await save();
+        b.textContent = 'Saved';
+      } catch (e) {
+        console.warn(e);
+        b.textContent = 'Not saved, try again';
+      }
+      b.disabled = false;
+      setTimeout(() => {
+        b.textContent = label;
+      }, 2500);
     }
     async function airFor(r, n) {
       const h = el('h3', 'The air at that moment'),
@@ -195,6 +241,7 @@ export function createPlaceCard({ app, card, photos, open, current, select, repl
             const im = new Image();
             im.draggable = false;
             im.alt = `${name || coords(la, lo)} in ${new Date(x.t).getUTCFullYear()}`;
+            im.crossOrigin = 'anonymous'; // so the frames can go into a video
             im.src = picture(x, bb, photoSize());
             try {
               await im.decode();
@@ -249,7 +296,30 @@ export function createPlaceCard({ app, card, photos, open, current, select, repl
       note.textContent = `10 km across, 10 m detail, one clear photo a year from the same orbit. Seasons can differ. Contains modified Copernicus Sentinel data ${new Date(f[0].x.t).getUTCFullYear()}-${new Date(f[f.length - 1].x.t).getUTCFullYear()}.`;
       const sh = el('button', 'Share');
       sh.onclick = () => share({ lapse: true }, sh);
-      acts.append(sh);
+      const credit = `Contains modified Copernicus Sentinel data ${new Date(f[0].x.t).getUTCFullYear()}-${new Date(f[f.length - 1].x.t).getUTCFullYear()}.`;
+      film = {
+        frames: f,
+        credit,
+        index: () => k,
+        restore: () => {
+          if (dead()) return;
+          for (const { im } of f) im.style.transform = '';
+          pic.replaceChildren(...f.map((v) => v.im), yr);
+        },
+        set: (i) => {
+          if (dead()) return;
+          set(false);
+          put(i);
+        },
+      };
+      const big = el('button', 'Full screen');
+      big.onclick = view;
+      acts.append(sh, big);
+      if (canRecord()) {
+        const down = el('button', 'Download video');
+        down.onclick = () => download(down, () => saveFilm(f, credit, down));
+        acts.append(down);
+      }
       let held = 0;
       const go = setInterval(() => {
         if (dead()) return clearInterval(go);
@@ -258,6 +328,33 @@ export function createPlaceCard({ app, card, photos, open, current, select, repl
         held = 0;
         put((k + 1) % f.length);
       }, 850);
+    }
+    /* Records one loop, with the last year held a little longer */
+    async function saveFilm(frames, credit, b) {
+      const canvas = document.createElement('canvas'),
+        each = 850,
+        total = each * (frames.length + 2),
+        size = frames[0].im.naturalWidth;
+      const draw = (t) => {
+        const { x, im } = frames[Math.min(frames.length - 1, Math.floor(t / each))],
+          d = new Date(x.t);
+        captioned(
+          im,
+          [0, 0, im.naturalWidth, im.naturalHeight],
+          {
+            title: `${title}, ${d.getUTCFullYear()}`,
+            subtitle: `${x.who}, ${dayName(d)} ${d.getUTCFullYear()}`,
+            credit: `${credit} ${location.host}`,
+          },
+          size,
+          canvas,
+        );
+        b.textContent = `Recording ${Math.min(99, Math.round((t / total) * 100))}%`;
+      };
+      const { blob, extension } = await record(canvas, draw, total, () => me !== current());
+      if (me !== current()) return;
+      if (!blob.size) throw Error('The recording is empty');
+      saveBlob(blob, fileName(title, 'time-lapse') + extension);
     }
     async function tab(i, b) {
       if (i === 3) return lapse(b);
@@ -300,7 +397,8 @@ export function createPlaceCard({ app, card, photos, open, current, select, repl
     };
     pic.onpointerup = (e) => {
       const k = week.findIndex((w) => same(w.r, shown));
-      if (sx && k >= 0) {
+      if (sx && Math.hypot(e.clientX - sx[0], e.clientY - sx[1]) < 8) view();
+      else if (sx && k >= 0) {
         const dx = e.clientX - sx[0];
         if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(e.clientY - sx[1])) choose(k + (dx < 0 ? 1 : -1));
       }

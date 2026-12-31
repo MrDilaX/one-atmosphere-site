@@ -159,7 +159,7 @@ export async function start(app) {
     return token;
   }
   addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || card.hidden) return;
+    if (e.key !== 'Escape' || card.hidden || document.body.classList.contains('bare')) return;
     if (state.rp) stopReplay();
     else close();
   });
@@ -249,6 +249,7 @@ export async function start(app) {
     },
     sun: () => sunV,
     day: () => (state.rp ? 0.1 : 1),
+    time: () => new Date(now()),
     near: (x, y) => (state.rp ? null : nearest(x, y)),
     open: openLink,
     tap(x, y) {
