@@ -104,10 +104,10 @@ export async function start(app) {
         if (++n % 400 === 0) { await new Promise(r => setTimeout(r)); if (me !== token) return []; } } }
     return out.sort((x, y) => x.t - y.t); }
   async function wide(la, lo, me) { const bb = box(la, lo, 2.5);
-    for (let back = 0; back < 5; back++) { const day = iso(Date.now() - back * 864e5), c = await Promise.all(VIIRS.map(v => covered(v[1], bb, day).catch(() => 0))); if (me !== token) return; if (!(Math.max(...c) > .9)) continue; const t0 = Date.parse(day), end = Math.min(t0 + 864e5, Date.now()), best = [];
+    for (let back = 0; back < 5; back++) { const day = iso(Date.now() + lo * 24e4 - back * 864e5), c = await Promise.all(VIIRS.map(v => covered(v[1], bb, day).catch(() => 0))); if (me !== token) return; if (!(Math.max(...c) > .9)) continue; const t0 = Date.parse(day) - lo * 24e4, end = Math.min(t0 + 864e5, Date.now()), best = [];
       for (const i of [0, 1]) best[i] = c[i] > .9 ? (await passes([VIIRS[i][0]], la, lo, t0, end, 9, me)).sort((x, y) => x.d - y.d)[0] : null; if (me !== token) return;
       const rank = i => c[i] > .9 ? best[i]?.t ?? 1 : 0, k = rank(1) > rank(0) ? 1 : 0, p = best[k];   // the newer of the two satellites
-      return { layer: VIIRS[k][1], bb, time: day, pass: p, at: p?.t, who: VIIRS[k][0], when: p ? `${dayName(new Date(p.t))}, about ${hm(new Date(p.t))} UTC` : dayName(new Date(t0)), note: 'About 550 km across. Clouds can hide the ground.' }; }
+      return { layer: VIIRS[k][1], bb, time: day, pass: p, at: p?.t, who: VIIRS[k][0], when: p ? `${dayName(new Date(p.t))}, about ${hm(new Date(p.t))} UTC` : dayName(new Date(Date.parse(day))), note: 'About 550 km across. Clouds can hide the ground.' }; }
     return { none: 'No daylight photo here in the last 5 days. Near the poles, winter is too dark.' }; }
   async function closeUp(la, lo, me) { const bb = box(la, lo, .1);
     for (let back = 0; back < 24; back += 4) { const jobs = []; for (let k = back; k < back + 4; k++) for (const h of HLS) jobs.push({ h, day: iso(Date.now() - k * 864e5) });
@@ -126,7 +126,8 @@ export async function start(app) {
   /* A photo record for one known pass */
   const layerOf = n => VIIRS.find(v => v[0] === n) || HLS.find(v => n.startsWith(v[0]));
   const aboutTime = t => `${dayName(new Date(t))}, about ${hm(new Date(t))} UTC`;
-  function passShot(la, lo, who, t, pass) { const L = layerOf(who), v = VIIRS.includes(L); return { layer: L[1], bb: box(la, lo, v ? 2.5 : .1), time: iso(t), pass, at: pass?.t, who, when: pass ? aboutTime(t) : dayName(new Date(t)), note: v ? 'About 550 km across. Clouds can hide the ground.' : 'About 22 km across, 30 m detail. Clouds can hide the ground.' }; }
+  function passShot(la, lo, who, t, pass) { const L = layerOf(who), v = VIIRS.includes(L); return { layer: L[1], bb: box(la, lo, v ? 2.5 : .1), time: iso(v ? t + lo * 24e4 : t), pass, at: pass?.t, who, when: pass ? aboutTime(t) : dayName(new Date(t)), note: v ? 'About 550 km across. Clouds can hide the ground.' : 'About 22 km across, 30 m detail. Clouds can hide the ground.' }; }
+  // NASA files a daily VIIRS picture under the local solar day on the ground (checked over Hawaii); the 30 m layers use the UTC day.
   const same = (a, b) => a && b && a.layer === b.layer && a.time === b.time;
 
   async function pickPlace(la, lo, name, want) { sel = null; path = null; stopReplay(); spot = { la, lo }; const me = open(name || coords(la, lo)), cache = {}; let turn = 0, shown = null, week = [];
@@ -155,7 +156,7 @@ export async function start(app) {
 
     const t = Date.now(), ul = el('ul'), h7 = el('h3', 'Photographed in the last 7 days'), u7 = el('ul', null, 'week'), n7 = el('p', 'Checking each pass', 'fine'); const h = el('h3', 'Next daylight passes'); ul.append(el('li', 'Calculating')); card.append(h7, u7, n7, h, ul);
     const past = await passes(['NOAA-2', 'Landsat', 'Sentinel-2'], la, lo, t - 7 * 864e5, t, 40, me); if (me !== token) return;
-    const one = new Map(); for (const p of past) { const k = p.s.name + iso(p.t), o = one.get(k); if (!o || p.d < o.d) one.set(k, p); }          // NASA keeps one picture per satellite and day
+    const one = new Map(); for (const p of past) { const k = p.s.name + passShot(la, lo, p.s.name, p.t, p).time, o = one.get(k); if (!o || p.d < o.d) one.set(k, p); }          // NASA keeps one picture per satellite and day
     const all7 = [...one.values()].sort((x, y) => y.t - x.t).map(p => passShot(la, lo, p.s.name, p.t, p)), ok = []; let none = 0;
     await Promise.all([0, 1, 2, 3].map(async w => { for (let i = w; i < all7.length; i += 4) { ok[i] = await covered(all7[i].layer, all7[i].bb, all7[i].time).catch(() => 0) > .6; if (me !== token) return; } })); if (me !== token) return;
     week = all7.filter((r, i) => ok[i] || (none++, false)).map(r => { const row = el('li'), b = el('button'), im = new Image(); im.src = shot(r.layer, r.bb, r.time, 48); im.alt = ''; b.append(im, el('span', r.who), el('span', `${dayName(new Date(r.at))} ${hm(new Date(r.at))} UTC`)); row.append(b); u7.append(row); return { r, row }; });

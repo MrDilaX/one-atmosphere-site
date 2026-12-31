@@ -29,6 +29,7 @@ Light-mode readings are slightly smoothed.
 `public/sats.js` works out each position in the browser (SGP4, satellite.js, MIT) from CelesTrak orbit data in `data/sats.json`.
 `tools/fetch_sats.py` refreshes that file at most every 6 hours, during the live job. Heights above 1,900 km are drawn closer than they are.
 Photos are loaded by the visitor's browser directly from NASA GIBS: NOAA-20/21 (daily), Landsat and Sentinel-2 (30 m, some days old), GOES and Himawari (weather).
+NASA files daily NOAA pictures under the local solar day and the 30 m layers under the UTC day (the first point learned from dev-Armaan/satellites, then checked).
 Photo times are estimated from the orbit; pass times are predictions. City names: GeoNames (CC BY 4.0).
 The place card lists the last 7 days of daylight passes that have a photo. "Replay the pass" shows the calculated flight and camera strip with that day's real image.
 Share links look like `#satellites/lat,lon/NOAA-21/2026-12-30T08:02Z`. The air reading uses the nearest 3-hourly field; its rank is against the whole globe at that time.
