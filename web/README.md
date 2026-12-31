@@ -25,6 +25,12 @@ Weak devices get quarter-size data (`public/data/lo`), a smaller night map, a si
 picks it from memory and texture limits, and switches at run time if frames are slow. Force with `?q=lo` or `?q=hi`.
 Light-mode readings are slightly smoothed.
 
+## Satellites
+`public/sats.js` works out each position in the browser (SGP4, satellite.js, MIT) from CelesTrak orbit data in `data/sats.json`.
+`tools/fetch_sats.py` refreshes that file at most every 6 hours, during the live job. Heights above 1,900 km are drawn closer than they are.
+Photos are loaded by the visitor's browser directly from NASA GIBS: NOAA-20/21 (daily), Landsat and Sentinel-2 (30 m, some days old), GOES and Himawari (weather).
+Photo times are estimated from the orbit; pass times are predictions. City names: GeoNames (CC BY 4.0).
+
 ## Data
 
 `public/layers.json` defines every layer: source file, variables, scale, colours and text. To add one, add an entry there.

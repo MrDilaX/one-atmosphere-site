@@ -30,7 +30,8 @@ const FS = `#version 300 es
 precision highp float; precision highp sampler2DArray;
 uniform vec2 C; uniform float R, lat0, lon0, tmix; uniform vec3 rim;
 uniform float w[${N}], pw[${N}]; uniform vec2 slot[${N}]; uniform int fine; uniform float nightOn; uniform vec2 G;
-uniform sampler2D night, lut; uniform sampler2DArray data; out vec4 o;
+uniform sampler2D night, lut, photo; uniform vec4 sun;   // sun.w: how much of the daylight photo to show
+ uniform sampler2DArray data; out vec4 o;
 float lin(vec2 p, float z){ return texture(data, vec3(p / G, z)).r; }
 float cub(vec2 p, float z){                       // Catmull-Rom through the grid values, 9 taps
   vec2 c = floor(p - .5) + .5, f = p - c;
@@ -64,6 +65,11 @@ void main(){
     vec3 n = textureGrad(night, uv, dx, dy).rgb;
     float dark = clamp(1. - (n.r * 255. - 40.) / 60., 0., 1.); n.r *= 1. - .24 * dark; n.b *= 1. - .08 * dark;
     col = mix(col, n, nightOn) * 1.12 * (.55 + .45 * sqrt(mu));
+    if (sun.w > 0.) {
+      vec3 ph = textureGrad(photo, uv, dx, dy).rgb, nrm = vec3(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat));
+      float day = smoothstep(-.1, .14, dot(nrm, sun.xyz)) * smoothstep(.03, .09, max(ph.r, max(ph.g, ph.b)));
+      col = mix(col, ph * .92 * (.62 + .38 * sqrt(mu)), day * sun.w);
+    }
     vec2 g = vec2(uv.x * G.x + .5, uv.y * (G.y - 1.) + .5);
     vec2 mx = dx * G, my = dy * G, m = dot(mx, mx) > dot(my, my) ? mx : my; vec3 sum = vec3(0.); float wt = 0., clear = 1.;
     for (int i = 0; i < ${N}; i++) { if (w[i] < .002) continue;
@@ -82,7 +88,7 @@ const pr = gl.createProgram();
 gl.attachShader(pr, sh(gl.VERTEX_SHADER, `#version 300 es
 void main(){ gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0, 1); }`));
 gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); gl.useProgram(pr); gl.bindVertexArray(gl.createVertexArray());
-const U = n => gl.getUniformLocation(pr, n), u = Object.fromEntries(['C', 'R', 'lat0', 'lon0', 'tmix', 'rim', 'w', 'pw', 'slot', 'fine', 'G', 'nightOn', 'night', 'lut', 'data'].map(n => [n, U(n)]));
+const U = n => gl.getUniformLocation(pr, n), u = Object.fromEntries(['C', 'R', 'lat0', 'lon0', 'tmix', 'rim', 'w', 'pw', 'slot', 'fine', 'G', 'nightOn', 'night', 'lut', 'data', 'photo', 'sun'].map(n => [n, U(n)]));
 const par = (t, f, s, w) => { gl.texParameteri(t, gl.TEXTURE_MIN_FILTER, f); gl.texParameteri(t, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(t, gl.TEXTURE_WRAP_S, s); gl.texParameteri(t, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); };
 gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 const tNight = gl.createTexture(), tLut = gl.createTexture(); let tData = null;
@@ -90,8 +96,19 @@ gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tNight); gl.texImag
 gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tLut); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, N, 0, gl.RGBA, gl.UNSIGNED_BYTE, lut); par(gl.TEXTURE_2D, gl.LINEAR, gl.CLAMP_TO_EDGE);
 const allocData = () => { if (tData) gl.deleteTexture(tData); tData = gl.createTexture(); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tData); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.R8, GW, GH, N * SLOTS); par(gl.TEXTURE_2D_ARRAY, gl.LINEAR, gl.REPEAT); gl.uniform2f(u.G, GW, GH); };
 allocData();
-gl.uniform1fv(u.pw, LAYERS.map(L => L.power)); gl.uniform1i(u.night, 0); gl.uniform1i(u.lut, 1); gl.uniform1i(u.data, 2);
-let nightT = 0;
+gl.uniform1fv(u.pw, LAYERS.map(L => L.power)); gl.uniform1i(u.night, 0); gl.uniform1i(u.lut, 1); gl.uniform1i(u.data, 2); gl.uniform1i(u.photo, 3);
+let nightT = 0, photoT = 0; const photo = { day: null };
+const tPhoto = gl.createTexture(); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, tPhoto); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array(3)); par(gl.TEXTURE_2D, gl.LINEAR, gl.REPEAT);
+// Yesterday's real daylight pictures of the whole Earth, taken by NOAA-20 and served by NASA GIBS.
+async function loadPhoto() {
+  if (photo.busy) return; photo.busy = true; const w = tier === 'lo' ? 2048 : 4096;
+  for (let back = 1; back < 4; back++) try {
+    const day = new Date(Date.now() - back * 864e5).toISOString().slice(0, 10);
+    const b = await createImageBitmap(await get(`https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.1.1&SRS=EPSG:4326&LAYERS=VIIRS_NOAA20_CorrectedReflectance_TrueColor&FORMAT=image/jpeg&WIDTH=${w}&HEIGHT=${w / 2}&BBOX=-180,-90,180,90&TIME=${day}`).then(r => r.blob()));
+    gl.activeTexture(gl.TEXTURE3); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, b); gl.generateMipmap(gl.TEXTURE_2D); par(gl.TEXTURE_2D, gl.LINEAR_MIPMAP_LINEAR, gl.REPEAT); b.close(); photo.day = day; photoT = performance.now(); dirty = true; return;
+  } catch (e) { console.warn(e); }
+  photo.busy = false;
+}
 { const big = tier === 'hi' && gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 8192 && Math.min(screen.width, screen.height) * devicePixelRatio > 1100 && !matchMedia('(pointer:coarse)').matches;
   get(`/night-${tier === 'lo' ? 2048 : big ? 8192 : 4096}.webp`).then(r => r.blob()).then(createImageBitmap).then(b => { gl.activeTexture(gl.TEXTURE0); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, b); gl.generateMipmap(gl.TEXTURE_2D); par(gl.TEXTURE_2D, gl.LINEAR_MIPMAP_LINEAR, gl.REPEAT);
     const x = gl.getExtension('EXT_texture_filter_anisotropic'); if (x) gl.texParameterf(gl.TEXTURE_2D, x.TEXTURE_MAX_ANISOTROPY_EXT, tier === 'lo' ? 2 : 8); b.close(); nightT = performance.now(); dirty = true; }).catch(console.error); }
@@ -119,32 +136,45 @@ function setTier(t) { tier = t; setGrid(); for (const row of slots) row.forEach(
 let sel = 0, wCur = LAYERS.map((_, i) => +(i === 0)), T = 0, shown = { i: 0, f: 0 }, playing = !matchMedia('(prefers-reduced-motion:reduce)').matches, spinning = playing, dirty = true;
 let lat = LAYERS[0].home[0] * RAD, lon = LAYERS[0].home[1] * RAD, zoom = 1, zoomT = 1, fly = null, vel = [0, 0], rim = [...LAYERS[0].rim];
 const ALL = { id: 'all', group: 'aerosol', name: 'Together', role: 'The whole crowd', text: 'All six at once, each in its own colour. Where they mix, the one highest on its own scale leads.', home: [12, 40], spin: 4, accent: '#e8f0f6', rim: [.16, .46, 1] };
-const cur = () => sel === N ? ALL : LAYERS[sel], on = j => sel === N ? LAYERS[j].group === 'aerosol' : sel === j;
+const SATS = [
+  { id: 'satellites', kind: null, name: 'All satellites', role: 'The night shift', text: 'Real satellites, right where they are now. Tap one to meet it, or tap the ground for its latest photos.', accent: '#ffffff' },
+  { id: 'photographers', kind: 'photo', name: 'Photographers', role: 'The ones taking pictures', text: 'They circle pole to pole while the Earth turns beneath, so each pass covers a new strip.', accent: '#ffd166' },
+  { id: 'weather-watch', kind: 'weather', name: 'Weather watchers', role: 'The lookouts', text: 'Some hover over one spot and never look away. Others sweep past every hour and a half.', accent: '#6fd3ff' },
+  { id: 'science', kind: 'science', name: 'Scientists', role: 'The specialists', text: 'Each one measures a single thing very well: ice, water, gases, soil, or the distant universe.', accent: '#b8f28a' },
+  { id: 'stations', kind: 'crew', name: 'Space stations', role: 'The inhabited ones', text: 'People are living aboard these right now, crossing the globe in about 90 minutes.', accent: '#ff9ecb' },
+].map(s => ({ ...s, group: 'sat', home: null, spin: 0, rim: [.16, .46, 1] }));
+const ITEMS = [...LAYERS, ALL, ...SATS], isSat = () => sel > N;
+const cur = () => ITEMS[sel], on = j => sel > N ? false : sel === N ? LAYERS[j].group === 'aerosol' : sel === j;
+let sky = null;                                            // satellites module, loaded the first time it is needed
+const openSky = () => { loadPhoto(); import('/sats.js').then(m => m.start({ view: () => ({ x: V.x, y: V.y, r: R(), lat, lon }), pickLL, kinds: SATS, kind: () => cur().kind, active: isSat, photo, wake: () => { dirty = true; }, relayout: resize,
+  look: (a, o) => { let d = o * RAD - lon; d = Math.atan2(Math.sin(d), Math.cos(d)); fly = { t: 0, a: lat, b: clampLat(a * RAD), c: lon, d }; vel = [0, 0]; } })).then(s => { sky = s; sky.show(true); resize(); }).catch(e => { console.error(e); $('text').textContent = 'The satellite positions could not be loaded. Reload to try again.'; }); };
 const fmtDay = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
-[...LAYERS, ALL].forEach((L, j) => { const b = document.createElement('button'); b.textContent = L.name; b.style.setProperty('--c', L.accent); b.onclick = () => pick(j); $('layers').append(b); });
-const lastIn = { aerosol: 0, weather: LAYERS.findIndex(L => L.group === 'weather') };      // each group reopens on the layer last seen
-for (const [g, n] of [['aerosol', 'Aerosols'], ['weather', 'Weather and gases']]) { const b = document.createElement('button'); b.textContent = n; b.dataset.g = g; b.onclick = () => { if (cur().group !== g) pick(lastIn[g]); }; $('groups').append(b); }
+ITEMS.forEach((L, j) => { const b = document.createElement('button'); b.textContent = L.name; b.style.setProperty('--c', L.accent); b.onclick = () => pick(j); $('layers').append(b); });
+const lastIn = { aerosol: 0, weather: LAYERS.findIndex(L => L.group === 'weather'), sat: N + 1 };      // each group reopens on the layer last seen
+for (const [g, n] of [['aerosol', 'Aerosols'], ['weather', 'Weather and gases'], ['sat', 'Satellites']]) { const b = document.createElement('button'); b.textContent = n; b.dataset.g = g; b.onclick = () => { if (cur().group !== g) pick(lastIn[g]); }; $('groups').append(b); }
 function pick(j, first) {
   sel = j; const L = cur(); lastIn[L.group] = j;
-  [...$('groups').children].forEach(b => b.setAttribute('aria-pressed', b.dataset.g === L.group)); [...$('layers').children].forEach((b, i) => b.hidden = (LAYERS[i] || ALL).group !== L.group); document.documentElement.style.setProperty('--accent', L.accent);
+  [...$('groups').children].forEach(b => b.setAttribute('aria-pressed', b.dataset.g === L.group)); [...$('layers').children].forEach((b, i) => b.hidden = ITEMS[i].group !== L.group); document.documentElement.style.setProperty('--accent', L.accent);
   [...$('layers').children].forEach((b, i) => b.setAttribute('aria-pressed', i === j));
   if (!first) $('layers').children[j].scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
   $('role').textContent = L.role; $('text').textContent = L.text;
+  document.body.classList.toggle('sat', isSat()); if (sky) sky.show(isSat()); else if (isSat()) openSky();
   const all = j === N; $('scale').className = all ? 'all' : ''; $('ticks').replaceChildren();
   $('scaleName').textContent = all ? 'Optical depth, zero to the value shown' : L.label;
   if (all) LAYERS.forEach((l, q) => { if (l.group !== 'aerosol') return; const s = document.createElement('span'); s.textContent = `${l.name} ${l.max}+`; s.style.setProperty('--g', `linear-gradient(90deg,${[0, 64, 128, 192, 255].map(i => `rgb(${over(q, i)})`)})`); $('ticks').append(s); });
-  else { const c = $('bar').getContext('2d'), im = c.createImageData(1024, 1); for (let x = 0; x < 1024; x++) im.data.set([...over(j, x >> 2), 255], x * 4); c.putImageData(im, 0, 0);
+  else if (!isSat()) { const c = $('bar').getContext('2d'), im = c.createImageData(1024, 1); for (let x = 0; x < 1024; x++) im.data.set([...over(j, x >> 2), 255], x * 4); c.putImageData(im, 0, 0);
     L.ticks.forEach(v => { const s = document.createElement('span'); s.textContent = v === L.max ? v + '+' : v; if (v === L.max) s.className = 'end'; s.style.left = ((v - L.min) / (L.max - L.min)) ** (1 / L.power) * 100 + '%'; $('ticks').append(s); }); }
-  if (!first) { let dl = L.home[1] * RAD - lon; dl = Math.atan2(Math.sin(dl), Math.cos(dl)); fly = { t: 0, a: lat, b: L.home[0] * RAD, c: lon, d: dl }; vel = [0, 0]; zoomT = 1; spinning = playing; }
-  history.replaceState(null, '', '#' + L.id); $('probe').hidden = true; dirty = true; if (!first) resize();
+  if (!first && !L.home) { fly = null; vel = [0, 0]; }
+  if (!first && L.home) { let dl = L.home[1] * RAD - lon; dl = Math.atan2(Math.sin(dl), Math.cos(dl)); fly = { t: 0, a: lat, b: L.home[0] * RAD, c: lon, d: dl }; vel = [0, 0]; zoomT = 1; spinning = playing; }
+  history.replaceState(null, '', '#' + L.id); $('probe').hidden = true; mouse = null; dirty = true; if (!first) resize();
 }
 $('time').max = NT - 1;
 for (let i = 0; i < 5; i++) { const s = document.createElement('span'); s.textContent = fmtDay(when[Math.round(i * (NT - 1) / 4)]); $('days').append(s); }
 const setPlay = p => { playing = p; if (!p) spinning = false; $('play').className = p ? '' : 'paused'; $('play').setAttribute('aria-label', p ? 'Pause' : 'Play'); dirty = true; };
 $('play').onclick = () => { setPlay(!playing); if (playing) { spinning = true; hold = 9; } };
 $('time').oninput = e => { T = +e.target.value; setPlay(false); };
-addEventListener('keydown', e => { if (e.code === 'Space' && !e.target.closest('button')) { e.preventDefault(); $('play').click(); }
+addEventListener('keydown', e => { if (e.code === 'Space' && !isSat() && !e.target.closest('button, input')) { e.preventDefault(); $('play').click(); }
   if (e.target === $('gl')) { const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key]; if (k) { e.preventDefault(); spinning = false; fly = null; vel = [k[0] * .7, k[1] * .7]; dirty = true; }
     if (e.key === '+' || e.key === '=') zoomT = Math.min(5, zoomT * 1.25); if (e.key === '-') zoomT = Math.max(1, zoomT / 1.25); dirty = true; } });
 
@@ -159,7 +189,7 @@ function adapt(ms) {
 }
 function resize() { const d = scale, W = innerWidth, H = innerHeight, c = $('gl'); c.width = Math.round(W * d); c.height = Math.round(H * d);
   const stack = W <= 820 || W <= H;
-  if (stack) { const top = $('about').getBoundingClientRect().bottom + 12, bot = $('foot').getBoundingClientRect().top - 12; V = { d, x: W / 2, y: (top + bot) / 2, r: Math.max(90, Math.min(W * .47, (bot - top) / 2)) }; }
+  if (stack) { const top = $(isSat() ? 'find' : 'about').getBoundingClientRect().bottom + 12, bot = $('foot').getBoundingClientRect().top - 12; V = { d, x: W / 2, y: (top + bot) / 2, r: Math.max(90, Math.min(W * .47, (bot - top) / 2)) }; if (isSat()) V.r = Math.max(80, Math.min(W * .4, (bot - top) / 2.45)); }
   else { const left = Math.min(390, W * .36); V = { d, r: Math.min(H * .455, (W - left) * .47), y: H / 2 }; V.x = Math.max(W / 2, left + V.r); }
   dirty = true; }
 addEventListener('resize', resize);
@@ -171,7 +201,8 @@ const pc = Object.assign(document.createElement('canvas'), { width: 1, height: 1
 const at = (j, i, x, y) => { const s = slots[j][i % SLOTS]; if (s?.i !== i) return null; pc.drawImage(s.b, -x, -y); const L = LAYERS[j]; return L.min + (L.max - L.min) * (pc.getImageData(0, 0, 1, 1).data[1] / 255 * TOP) ** L.power; };
 function value(j, la, lo) { const x = Math.round((lo + 180) / 360 * GW) % GW, y = Math.round((90 - la) / 180 * (GH - 1)), a = at(j, shown.i, x, y), b = at(j, Math.min(shown.i + 1, NT - 1), x, y); return a === null || b === null ? null : a + (b - a) * shown.f; }
 let mouse = null;
-function probe() { const p = $('probe'), g = mouse && pickLL(...mouse); if (!g) { p.hidden = true; return; }
+function probe() { if (isSat()) { $('probe').hidden = true; if (mouse) $('gl').style.cursor = sky?.near(...mouse) ? 'pointer' : ''; return; }
+  const p = $('probe'), g = mouse && pickLL(...mouse); if (!g) { p.hidden = true; return; }
   const [la, lo] = g, rows = LAYERS.map((L, j) => on(j) && [L, value(j, la, lo)]).filter(r => r && r[1] !== null).sort((a, b) => b[1] - a[1]).slice(0, 3); if (!rows.length) return;
   p.replaceChildren(); const pos = document.createElement('i'); pos.textContent = `${Math.abs(la).toFixed(1)}°${la < 0 ? 'S' : 'N'} ${Math.abs(lo).toFixed(1)}°${lo < 0 ? 'W' : 'E'}`; p.append(pos);
   for (const [L, v] of rows) { const r = document.createElement('div'); const cap = L.min + (L.max - L.min) * TOP ** L.power; r.textContent = `${L.name} ${v >= .995 * cap ? 'over ' + +cap.toFixed(2) : L.min && v <= L.min ? 'under ' + L.min : v.toFixed(L.digits)}${L.unit && ' ' + L.unit}`; r.style.color = L.accent; p.append(r); }
@@ -179,11 +210,13 @@ function probe() { const p = $('probe'), g = mouse && pickLL(...mouse); if (!g) 
 const pts = new Map(); let pinch = 0, last = 0;
 $('gl').onpointerdown = e => { $('gl').setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); vel = [0, 0]; fly = null; pinch = 0; if (e.pointerType !== 'mouse') { mouse = [e.clientX, e.clientY]; probe(); } };
 $('gl').onpointermove = e => { const p = pts.get(e.pointerId); if (!p) { mouse = [e.clientX, e.clientY]; probe(); return; }
-  const dx = e.clientX - p[0], dy = e.clientY - p[1]; pts.set(e.pointerId, [e.clientX, e.clientY]); if (!dx && !dy) return; spinning = false; mouse = null; $('probe').hidden = true;
+  const dx = e.clientX - p[0], dy = e.clientY - p[1]; if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 6) return; pts.set(e.pointerId, [e.clientX, e.clientY]); if (!dx && !dy) return; spinning = false; mouse = null; $('probe').hidden = true;
   if (pts.size === 2) { const [a, b] = [...pts.values()], D = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) zoom = zoomT = Math.min(5, Math.max(1, zoom * D / pinch)); pinch = D; }
   else { const dt = Math.max(e.timeStamp - last, 4) / 1000, k = 1 / R(); lon -= dx * k; lat = clampLat(lat + dy * k); vel = [-dx * k / dt * .5 + vel[0] * .5, dy * k / dt * .5 + vel[1] * .5]; }
   last = e.timeStamp; dirty = true; };
-const up = e => { pts.delete(e.pointerId); pinch = 0; if (e.timeStamp - last > 80) vel = [0, 0]; };
+let down = null; addEventListener('pointerdown', e => { down = e.target === $('gl') && !pts.size ? [e.clientX, e.clientY, e.timeStamp] : null; }, true);
+const up = e => { if (e.type === 'pointerup' && down && pts.size === 1 && isSat() && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 8 && e.timeStamp - down[2] < 600) sky?.tap(e.clientX, e.clientY);
+  pts.delete(e.pointerId); pinch = 0; if (e.timeStamp - last > 80) vel = [0, 0]; };
 $('gl').onpointerup = up; $('gl').onpointercancel = up; $('gl').onpointerleave = () => { mouse = null; $('probe').hidden = true; };
 $('gl').addEventListener('wheel', e => { e.preventDefault(); zoomT = Math.min(5, Math.max(1, zoomT * Math.exp(-e.deltaY * (e.deltaMode ? .03 : .0015)))); dirty = true; }, { passive: false });
 const clampLat = x => Math.min(1.45, Math.max(-1.45, x));
@@ -192,10 +225,10 @@ const clampLat = x => Math.min(1.45, Math.max(-1.45, x));
 const RATE = 135 / 24; let prev = 0, lab0 = '', waitT = 0, drew = false, hold = 0;
 function tick(now) {
   requestAnimationFrame(tick); if (tier === 'lo' && now - prev < 30) return; const dt = Math.min((now - prev) / 1000, .1); if (drew) adapt(now - prev); drew = false; prev = now; const L = cur();
-  let next = T; if (playing) { next = T + dt * RATE * (tier === 'lo' && sel === N ? .5 : 1); if (T >= NT - 1) { hold += dt; next = NT - 1; if (hold > 1.5) next = 0; } else { hold = 0; next = Math.min(next, NT - 1); } }
+  const sat = isSat(); let next = T; if (playing && !sat) { next = T + dt * RATE * (tier === 'lo' && sel === N ? .5 : 1); if (T >= NT - 1) { hold += dt; next = NT - 1; if (hold > 1.5) next = 0; } else { hold = 0; next = Math.min(next, NT - 1); } }
   want = Math.min(Math.floor(next), NT - 2); let ready = true;
   for (let j = 0; j < N; j++) if (on(j)) { for (let k = 0; k < (playing ? 5 : 2); k++) if (want + k < NT) load(j, want + k); if (playing && ready) for (let k = 5; k < 13; k++) file(j, (want + k) % NT); if (!has(j, want) || !has(j, want + 1)) ready = false; }
-  if (ready) { if (T !== next || shown.i !== want || shown.f !== next - want) dirty = true; T = next; shown = { i: want, f: T - want }; waitT = 0; } else waitT += dt;
+  if (sat) waitT = 0; else if (ready) { if (T !== next || shown.i !== want || shown.f !== next - want) dirty = true; T = next; shown = { i: want, f: T - want }; waitT = 0; } else waitT += dt;
   $('wait').hidden = waitT < .4;
   for (let j = 0; j < N; j++) { const ok = slots[j][shown.i % SLOTS]?.i === shown.i && slots[j][(shown.i + 1) % SLOTS]?.i === shown.i + 1, g = ok && on(j) ? 1 : 0;
     if (!ok) { if (wCur[j]) { wCur[j] = 0; dirty = true; } } else if (wCur[j] !== g) { wCur[j] += Math.sign(g - wCur[j]) * Math.min(Math.abs(g - wCur[j]), dt * 2); dirty = true; }
@@ -208,18 +241,20 @@ function tick(now) {
   if (Math.abs(zoomT - zoom) > .001) { zoom += (zoomT - zoom) * Math.min(1, dt * 9); dirty = true; }
   $('ui').classList.toggle('zoomed', zoomT > 1.05);
   const nOn = nightT ? Math.min(1, (now - nightT) / 700) : 0; if (nOn < 1 && nightT) dirty = true;
+  if (sat && sky && sky.frame(now, dt, dirty)) dirty = true;
   if (!dirty) return; dirty = false; drew = true;
   const d = V.d, c = $('gl'); gl.viewport(0, 0, c.width, c.height); const e = R() * d * 1.12, cx = V.x * d, cy = c.height - V.y * d;
   gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.floor(cx - e), Math.floor(cy - e), Math.ceil(2 * e), Math.ceil(2 * e));
   gl.uniform2f(u.C, V.x * d, c.height - V.y * d); gl.uniform1f(u.R, R() * d); gl.uniform1f(u.lat0, lat); gl.uniform1f(u.lon0, Math.atan2(Math.sin(lon), Math.cos(lon)));
-  gl.uniform1f(u.tmix, shown.f); gl.uniform3fv(u.rim, rim); gl.uniform1fv(u.w, wCur); gl.uniform1f(u.nightOn, nOn); gl.uniform1i(u.fine, tier === 'lo' ? -1 : wCur.filter(v => v > .002).length < 3 ? 1 : 0);
+  const pOn = sat && photoT ? Math.min(1, (now - photoT) / 900) : 0; if (sat && photoT && pOn < 1) dirty = true;
+  gl.uniform4f(u.sun, ...(sat && sky ? sky.sun() : [1, 0, 0]), sky ? pOn : 0); gl.uniform1f(u.tmix, shown.f); gl.uniform3fv(u.rim, rim); gl.uniform1fv(u.w, wCur); gl.uniform1f(u.nightOn, nOn); gl.uniform1i(u.fine, tier === 'lo' ? -1 : wCur.filter(v => v > .002).length < 3 ? 1 : 0);
   gl.uniform2fv(u.slot, wCur.flatMap((_, j) => [j * SLOTS + shown.i % SLOTS, j * SLOTS + (shown.i + 1) % SLOTS])); gl.drawArrays(gl.TRIANGLES, 0, 3);
   const w = when[Math.round(T)], s = w.toISOString(); if (s !== lab0) { lab0 = s; $('date').textContent = `${fmtDay(w)} ${w.getUTCFullYear()}`; $('hour').textContent = s.slice(11, 16) + ' UTC'; $('time').setAttribute('aria-valuetext', `${fmtDay(w)} ${s.slice(11, 16)} UTC`); }
   if (document.activeElement !== $('time') || playing) $('time').value = T; $('time').style.setProperty('--p', T / (NT - 1) * 100 + '%');
   if (mouse) probe();
 }
-const start = [...LAYERS, ALL].findIndex(L => '#' + L.id === location.hash); pick(start < 0 ? 0 : start, true);
-if (start > 0) { lat = cur().home[0] * RAD; lon = cur().home[1] * RAD; rim = [...cur().rim]; }
+const start = ITEMS.findIndex(L => '#' + L.id === location.hash); pick(start < 0 ? 0 : start, true);
+if (start > 0 && cur().home) { lat = cur().home[0] * RAD; lon = cur().home[1] * RAD; rim = [...cur().rim]; }
 const end = when[NT - 1]; $('latest').textContent = `Newest field: ${fmtDay(end)} ${end.toISOString().slice(11, 16)} UTC. `;
 // A tab left open picks up newly deployed fields when it is next looked at.
 let born = Date.now(); document.addEventListener('visibilitychange', async () => { if (document.hidden || Date.now() - born < 36e5) return; born = Date.now();

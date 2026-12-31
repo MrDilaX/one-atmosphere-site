@@ -12,18 +12,28 @@
 </head>
 <body>
 <canvas id="gl" tabindex="0" aria-label="Rotatable night-side globe. Drag to turn, scroll or pinch to zoom, arrow keys to turn."></canvas>
+<canvas id="sky" aria-hidden="true"></canvas>
 <main id="ui">
   <div id="groups" role="group" aria-label="Kind of data"></div>
   <nav id="layers" aria-label="Layer"></nav>
   <section id="about" aria-live="polite"><p id="role"></p><p id="text"></p></section>
+  <form id="find" autocomplete="off"><input id="place" list="cities" placeholder="Find a city" aria-label="Find a city"><datalist id="cities"></datalist><button id="here" type="button">Near me</button></form>
   <section id="foot">
     <div id="clock"><button id="play" aria-label="Pause"></button><span id="date"></span><span id="hour"></span><span id="wait" hidden>loading</span></div>
     <input id="time" type="range" min="0" step="0.01" aria-label="Date and time">
     <div id="days" aria-hidden="true"></div>
     <div id="scale"><p id="scaleName"></p><canvas id="bar" width="1024" height="1"></canvas><div id="ticks"></div></div>
+    <div id="live">
+      <div id="sclock"><i id="dot"></i><span id="sdate"></span><span id="shour"></span></div>
+      <input id="ahead" type="range" min="0" max="180" step="0.1" value="0" aria-label="Minutes ahead of now">
+      <div id="hours" aria-hidden="true"><span>Now</span><span>+1 h</span><span>+2 h</span><span>+3 h</span></div>
+      <button id="ff">Fast-forward</button>
+    </div>
+    <p id="scredit"></p>
     <p id="credit"><span id="latest"></span>Data: NASA GMAO GEOS-FP, 3-hourly. Night lights: NASA Black Marble 2016.</p>
   </section>
 </main>
+<aside id="card" hidden aria-live="polite"></aside>
 <div id="probe" hidden></div>
 <p id="fail" hidden></p>
 <script type="module" src="/app.js"></script>
