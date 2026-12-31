@@ -107,3 +107,20 @@ body.sat #find{display:flex;gap:14px;margin-top:18px;pointer-events:auto;align-i
  body.sat #about,body.sat #hours,body.sat #scredit{display:none}
  #card{top:0;bottom:0;right:0;transform:none;max-height:none}
 }
+#card .step{display:flex;justify-content:space-between;align-items:center;font-size:14px;color:var(--dim);font-variant-numeric:tabular-nums}
+#card .step button{color:var(--ink);font-size:15px;min-height:40px}#card .step button:disabled{color:var(--dim);opacity:.5}
+#card .fine{color:var(--dim);font-size:14px}
+#card .acts{display:flex;flex-wrap:wrap;gap:0 18px;align-items:center;margin-top:4px}
+#card .acts button,#card .acts a{color:var(--ink);font-size:15px;min-height:40px;display:inline-flex;align-items:center;text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--dim)}
+#card .acts input{width:100%;font:inherit;font-size:14px;color:var(--ink);background:#0b1118;border:1px solid var(--line);padding:8px}
+#card summary{cursor:pointer;font-size:15px;min-height:36px;display:flex;align-items:center}
+#card details dl{margin:0 0 6px}
+#card .shot{touch-action:pan-y;user-select:none;-webkit-user-select:none}
+#card .week button{display:grid;grid-template-columns:40px 1fr auto;gap:12px;align-items:center;width:100%;text-align:left;padding:4px 0;font-size:15px;color:var(--ink)}
+#card .week li{display:block}#card .week img{width:40px;height:40px;object-fit:cover;background:#0b1118}
+#card .week button[aria-current=true] span:nth-child(2){text-decoration:underline;text-underline-offset:4px}
+#rbar{display:none;align-items:center;justify-content:space-between;gap:16px;min-height:44px;font-size:16px;font-variant-numeric:tabular-nums}
+#stop{color:var(--ink);font-size:15px;min-height:44px;text-decoration:underline;text-underline-offset:4px;white-space:nowrap}
+body.replay #rbar{display:flex}
+body.replay #groups,body.replay #layers,body.replay #about,body.replay #find{visibility:hidden}
+body.replay #card,body.replay #ahead,body.replay #hours,body.replay #ff,body.replay #scredit{display:none}

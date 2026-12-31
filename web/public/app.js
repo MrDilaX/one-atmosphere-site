@@ -145,9 +145,22 @@ const SATS = [
 ].map(s => ({ ...s, group: 'sat', home: null, spin: 0, rim: [.16, .46, 1] }));
 const ITEMS = [...LAYERS, ALL, ...SATS], isSat = () => sel > N;
 const cur = () => ITEMS[sel], on = j => sel > N ? false : sel === N ? LAYERS[j].group === 'aerosol' : sel === j;
+/* Every layer's value at one place and time, and how it ranks against the rest of the globe (area-weighted) */
+async function airAt(la, lo, t) {
+  let i = 0; for (let k = 1; k < NT; k++) if (Math.abs(when[k] - t) < Math.abs(when[i] - t)) i = k;
+  if (Math.abs(when[i] - t) > 95 * 6e4) return { none: t > when[NT - 1] ? 'NASA has not released the air data for this moment yet.' : `Air data here starts on ${fmtDay(when[0])}, after this photo.` };
+  const rows = await Promise.all(LAYERS.map(async L => { const b = await createImageBitmap(await get(`/data/lo/${L.id}/${TIMES[i]}.webp`).then(r => r.blob())), w = b.width, h = b.height, x = Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d', { willReadFrequently: true });
+    x.drawImage(b, 0, 0); b.close(); const a = x.getImageData(0, 0, w, h).data, px = Math.round((lo + 180) / 360 * w) % w, py = Math.round((90 - la) / 180 * (h - 1)), g = a[(py * w + px) * 4 + 1]; let less = 0, all = 0;
+    for (let y = 0; y < h; y++) { const c = Math.cos((90 - y / (h - 1) * 180) * RAD); let n = 0; for (let q = (y * w) * 4 + 1, e = q + w * 4; q < e; q += 4) if (a[q] < g) n++; less += n * c; all += w * c; }
+    const v = L.min + (L.max - L.min) * (g / 255 * TOP) ** L.power; return { id: L.id, name: L.name, group: L.group, v, low: L.min && !g, text: `${L.min && !g ? 'under ' + L.min : v.toFixed(L.digits)}${L.unit && ' ' + L.unit}`, pct: Math.floor(less / all * 100) }; }));
+  return { rows, time: when[i] };
+}
+let deep = location.hash.split('/').slice(1);              // a shared link: #satellites/lat,lon/satellite/time
+addEventListener('hashchange', () => { const [id, ...d] = location.hash.slice(1).split('/'), i = ITEMS.findIndex(L => L.id === id); if (i < 0) return; if (sky && d.length) { pick(i); sky.open(d); } else { deep = d; pick(i); } });
 let sky = null;                                            // satellites module, loaded the first time it is needed
 const openSky = () => { loadPhoto(); import('/sats.js').then(m => m.start({ view: () => ({ x: V.x, y: V.y, r: R(), lat, lon }), pickLL, kinds: SATS, kind: () => cur().kind, active: isSat, photo, wake: () => { dirty = true; }, relayout: resize,
-  look: (a, o) => { let d = o * RAD - lon; d = Math.atan2(Math.sin(d), Math.cos(d)); fly = { t: 0, a: lat, b: clampLat(a * RAD), c: lon, d }; vel = [0, 0]; } })).then(s => { sky = s; sky.show(true); resize(); }).catch(e => { console.error(e); $('text').textContent = 'The satellite positions could not be loaded. Reload to try again.'; }); };
+  air: airAt, lite: () => tier === 'lo',
+  look: (a, o, z) => { if (z) zoomT = z;  let d = o * RAD - lon; d = Math.atan2(Math.sin(d), Math.cos(d)); fly = { t: 0, a: lat, b: clampLat(a * RAD), c: lon, d }; vel = [0, 0]; } })).then(s => { sky = s; sky.show(true); resize(); if (deep.length) sky.open(deep); deep = []; }).catch(e => { console.error(e); $('text').textContent = 'The satellite positions could not be loaded. Reload to try again.'; }); };
 const fmtDay = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 ITEMS.forEach((L, j) => { const b = document.createElement('button'); b.textContent = L.name; b.style.setProperty('--c', L.accent); b.onclick = () => pick(j); $('layers').append(b); });
@@ -222,7 +235,7 @@ $('gl').addEventListener('wheel', e => { e.preventDefault(); zoomT = Math.min(5,
 const clampLat = x => Math.min(1.45, Math.max(-1.45, x));
 
 /* ---------- frame loop ---------- */
-const RATE = 135 / 24; let prev = 0, lab0 = '', waitT = 0, drew = false, hold = 0;
+const RATE = 135 / 24; let dayNow = 1, prev = 0, lab0 = '', waitT = 0, drew = false, hold = 0;
 function tick(now) {
   requestAnimationFrame(tick); if (tier === 'lo' && now - prev < 30) return; const dt = Math.min((now - prev) / 1000, .1); if (drew) adapt(now - prev); drew = false; prev = now; const L = cur();
   const sat = isSat(); let next = T; if (playing && !sat) { next = T + dt * RATE * (tier === 'lo' && sel === N ? .5 : 1); if (T >= NT - 1) { hold += dt; next = NT - 1; if (hold > 1.5) next = 0; } else { hold = 0; next = Math.min(next, NT - 1); } }
@@ -246,17 +259,17 @@ function tick(now) {
   const d = V.d, c = $('gl'); gl.viewport(0, 0, c.width, c.height); const e = R() * d * 1.12, cx = V.x * d, cy = c.height - V.y * d;
   gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.floor(cx - e), Math.floor(cy - e), Math.ceil(2 * e), Math.ceil(2 * e));
   gl.uniform2f(u.C, V.x * d, c.height - V.y * d); gl.uniform1f(u.R, R() * d); gl.uniform1f(u.lat0, lat); gl.uniform1f(u.lon0, Math.atan2(Math.sin(lon), Math.cos(lon)));
-  const pOn = sat && photoT ? Math.min(1, (now - photoT) / 900) : 0; if (sat && photoT && pOn < 1) dirty = true;
-  gl.uniform4f(u.sun, ...(sat && sky ? sky.sun() : [1, 0, 0]), sky ? pOn : 0); gl.uniform1f(u.tmix, shown.f); gl.uniform3fv(u.rim, rim); gl.uniform1fv(u.w, wCur); gl.uniform1f(u.nightOn, nOn); gl.uniform1i(u.fine, tier === 'lo' ? -1 : wCur.filter(v => v > .002).length < 3 ? 1 : 0);
+  const pOn = sat && photoT ? Math.min(1, (now - photoT) / 900) : 0; if (sat && photoT && (pOn < 1 || sky && Math.abs(sky.day() - dayNow) > .01)) dirty = true;
+  gl.uniform4f(u.sun, ...(sat && sky ? sky.sun() : [1, 0, 0]), sky ? pOn * (dayNow += (sky.day() - dayNow) * Math.min(1, dt * 5)) : 0); gl.uniform1f(u.tmix, shown.f); gl.uniform3fv(u.rim, rim); gl.uniform1fv(u.w, wCur); gl.uniform1f(u.nightOn, nOn); gl.uniform1i(u.fine, tier === 'lo' ? -1 : wCur.filter(v => v > .002).length < 3 ? 1 : 0);
   gl.uniform2fv(u.slot, wCur.flatMap((_, j) => [j * SLOTS + shown.i % SLOTS, j * SLOTS + (shown.i + 1) % SLOTS])); gl.drawArrays(gl.TRIANGLES, 0, 3);
   const w = when[Math.round(T)], s = w.toISOString(); if (s !== lab0) { lab0 = s; $('date').textContent = `${fmtDay(w)} ${w.getUTCFullYear()}`; $('hour').textContent = s.slice(11, 16) + ' UTC'; $('time').setAttribute('aria-valuetext', `${fmtDay(w)} ${s.slice(11, 16)} UTC`); }
   if (document.activeElement !== $('time') || playing) $('time').value = T; $('time').style.setProperty('--p', T / (NT - 1) * 100 + '%');
   if (mouse) probe();
 }
-const start = ITEMS.findIndex(L => '#' + L.id === location.hash); pick(start < 0 ? 0 : start, true);
+const start = ITEMS.findIndex(L => '#' + L.id === location.hash.split('/')[0]); pick(start < 0 ? 0 : start, true);
 if (start > 0 && cur().home) { lat = cur().home[0] * RAD; lon = cur().home[1] * RAD; rim = [...cur().rim]; }
 const end = when[NT - 1]; $('latest').textContent = `Newest field: ${fmtDay(end)} ${end.toISOString().slice(11, 16)} UTC. `;
 // A tab left open picks up newly deployed fields when it is next looked at.
-let born = Date.now(); document.addEventListener('visibilitychange', async () => { if (document.hidden || Date.now() - born < 36e5) return; born = Date.now();
+let born = Date.now(); document.addEventListener('visibilitychange', async () => { if (document.hidden || Date.now() - born < 36e5 || !$('card').hidden) return; born = Date.now();
   const t = await get('/data/times.json').then(r => r.json()).catch(() => null); if (t && t[t.length - 1] !== TIMES[NT - 1]) location.reload(); });
 setPlay(playing); resize(); document.fonts.ready.then(resize); requestAnimationFrame(t => { prev = t; tick(t); });
