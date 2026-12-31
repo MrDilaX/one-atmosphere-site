@@ -10,6 +10,10 @@ html,body{height:100%;background:#000;color:var(--ink);font:400 16px/1.45 Plex,s
 #ui button,#ui input{pointer-events:auto}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
 :focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:2px}
+#groups{display:flex;gap:18px;margin-bottom:12px;pointer-events:auto}
+#groups button{font-size:15px;color:var(--dim);padding:4px 0;border-bottom:1px solid transparent}
+#groups button:hover{color:var(--ink)}
+#groups button[aria-pressed=true]{color:var(--ink);border-color:var(--ink)}
 #layers{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
 #layers button{font-size:27px;line-height:1.35;color:var(--dim);transition:color .25s;white-space:nowrap}
 #layers button:hover{color:var(--ink)}
@@ -47,7 +51,8 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 #ui.zoomed::before{opacity:1}
 @media (max-width:820px),(max-aspect-ratio:1/1){
  #ui{padding:calc(14px + env(safe-area-inset-top)) 0 0}
- #ui::before{background:linear-gradient(#000 90px,rgba(0,0,0,.75) 140px,transparent 210px),linear-gradient(0deg,rgba(0,0,0,.92) 190px,transparent 290px)}
+ #ui::before{background:linear-gradient(#000 130px,rgba(0,0,0,.75) 190px,transparent 260px),linear-gradient(0deg,rgba(0,0,0,.92) 190px,transparent 290px)}
+ #groups{padding:0 20px;margin-bottom:0}#groups button{min-height:40px}
  #layers{flex-direction:row;gap:20px;overflow-x:auto;padding:0 20px 8px;pointer-events:auto;scrollbar-width:none;touch-action:pan-x}
  #layers button{font-size:20px;min-height:44px}
  #about{margin:2px 20px 0;max-width:520px;font-size:15px}

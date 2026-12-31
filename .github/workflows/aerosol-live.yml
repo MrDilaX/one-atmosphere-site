@@ -48,7 +48,7 @@ jobs:
         run: python tools/update_live.py
         working-directory: web
       - id: deploy
-        if: steps.ready.outputs.ok && (steps.data.outputs.changed == 'true' || github.event_name != 'schedule')
+        if: steps.data.outputs.window && (steps.data.outputs.changed == 'true' || github.event_name != 'schedule')
         working-directory: web
         run: |
           [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || unset CLOUDFLARE_ACCOUNT_ID

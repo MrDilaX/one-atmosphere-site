@@ -1,6 +1,6 @@
 # Aerosol globe
 
-Interactive WebGL globe of six NASA GEOS-FP aerosol layers, served as static assets by a Cloudflare Worker.
+Interactive WebGL globe of ten NASA GEOS-FP layers (six aerosols, water vapour, rain, jet stream, carbon monoxide), served as static assets by a Cloudflare Worker.
 
     npm install
     npm run dev       # local preview
@@ -27,14 +27,28 @@ Light-mode readings are slightly smoothed.
 
 ## Data
 
-`public/data/<layer>/<UTC stamp>.webp` holds AOD as `255*sqrt(AOD/(2.25*max))` (max from `public/layers.json`).
-The encoding is lossy, so hover values are close approximations of the source fields and cap at 2.25x the scale maximum.
-Smoke is organic plus brown carbon (OCEXTTAU + BREXTTAU). Playback interpolates linearly between adjacent 3-hourly fields.
+`public/layers.json` defines every layer: source file, variables, scale, colours and text. To add one, add an entry there.
 
-To rebuild, or to use another period (Python: numpy, h5py, requests, pillow):
+| Layer | GEOS-FP file | Variable | Averaging |
+|---|---|---|---|
+| Aerosols | `tavg3_2d_aer_Nx` | SS/DU/OC+BR/BC/SU/NI `EXTTAU` | 3 h |
+| Water vapour | `tavg1_2d_slv_Nx` | TQV | 1 h |
+| Rain and snow | `tavg1_2d_flx_Nx` | PRECTOT | 1 h |
+| Jet stream | `tavg1_2d_slv_Nx` | speed from U250, V250 | 1 h |
+| Carbon monoxide | `tavg3_2d_chm_Nx` | COCL | 3 h |
 
-    python3 tools/fetch_species.py species 2026-11-29T01:30 136
-    python3 ../seasalt/fetch_marble.py marble.png
-    python3 tools/build_assets.py species marble.png
+There is one step every 3 hours; the 1-hour means are centred on the same time as the 3-hour means, so rain between
+steps is not shown. Playback interpolates linearly between adjacent steps.
 
-Sources: NASA GMAO GEOS-FP `tavg3_2d_aer_Nx`; NASA Black Marble 2016 via GIBS. Type: IBM Plex Sans (OFL).
+`public/data/<layer>/<UTC stamp>.webp` holds `255*s/1.5` with `s = ((value-min)/(max-min))^(1/power)`. The encoding is
+lossy, so readings are close approximations and are capped a little above the scale maximum.
+
+To fetch any missing layers for a fixed period (Python: numpy, h5py, requests, pillow):
+
+    python3 tools/fetch_species.py 2026-11-29T01:30 136
+
+To rebuild the night map:
+
+    python3 ../seasalt/fetch_marble.py marble.png && python3 tools/build_night.py marble.png
+
+Sources: NASA GMAO GEOS-FP; NASA Black Marble 2016 via GIBS. Type: IBM Plex Sans (OFL).

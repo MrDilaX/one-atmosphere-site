@@ -3,7 +3,7 @@ const fail = m => { $('fail').textContent = m; $('fail').hidden = false; throw E
 if (!gl) fail('This globe needs WebGL 2, which this browser does not provide.');
 const get = async u => { const r = await fetch(u); if (!r.ok) throw Error(u + ' ' + r.status); return r; };
 const [LAYERS, TIMES] = await Promise.all(['/layers.json', '/data/times.json'].map(u => get(u).then(r => r.json()))).catch(() => fail('The aerosol data could not be loaded. Reload to try again.'));
-const N = LAYERS.length, NT = TIMES.length, SLOTS = 6, HEAD = 2.25, DIST = 7, RAD = Math.PI / 180;
+const N = LAYERS.length, NT = TIMES.length, SLOTS = 6, TOP = 1.5, DIST = 7, RAD = Math.PI / 180;
 const when = TIMES.map(s => new Date(`${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}T${s.slice(9, 11)}:${s.slice(11)}:00Z`));
 
 /* ---------- quality tier: 'lo' = quarter-size data, simpler shader, 30 fps ---------- */
@@ -22,14 +22,14 @@ const lut = new Uint8Array(256 * N * 4);
 LAYERS.forEach((L, j) => { const st = L.stops.map(([p, h]) => [p, lab(h)]);
   for (let i = 0; i < 256; i++) { const s = i / 255; let k = 0; while (k < st.length - 2 && s > st[k + 1][0]) k++;
     const f = (s - st[k][0]) / (st[k + 1][0] - st[k][0]), c = unlab(st[k][1].map((v, q) => v + (st[k + 1][1][q] - v) * f));
-    lut.set([...c.map(v => Math.round(v * 255)), Math.round(255 * .93 * (1 - (1 - Math.max(0, (s - .06) / .94)) ** 1.75))], (j * 256 + i) * 4); } });
+    lut.set([...c.map(v => Math.round(v * 255)), Math.round(255 * .93 * (1 - (1 - Math.max(0, (s - L.fade) / (1 - L.fade))) ** 1.75))], (j * 256 + i) * 4); } });
 const over = (j, i) => [4, 6, 17].map((o, k) => { const a = lut[(j * 256 + i) * 4 + 3] / 255; return Math.round(o * (1 - a) + lut[(j * 256 + i) * 4 + k] * a); });
 
 /* ---------- shader ---------- */
 const FS = `#version 300 es
 precision highp float; precision highp sampler2DArray;
 uniform vec2 C; uniform float R, lat0, lon0, tmix; uniform vec3 rim;
-uniform float w[${N}]; uniform vec2 slot[${N}]; uniform int fine; uniform float nightOn; uniform vec2 G;
+uniform float w[${N}], pw[${N}]; uniform vec2 slot[${N}]; uniform int fine; uniform float nightOn; uniform vec2 G;
 uniform sampler2D night, lut; uniform sampler2DArray data; out vec4 o;
 float lin(vec2 p, float z){ return texture(data, vec3(p / G, z)).r; }
 float cub(vec2 p, float z){                       // Catmull-Rom through the grid values, 9 taps
@@ -68,8 +68,9 @@ void main(){
     vec2 mx = dx * G, my = dy * G, m = dot(mx, mx) > dot(my, my) ? mx : my; vec3 sum = vec3(0.); float wt = 0., clear = 1.;
     for (int i = 0; i < ${N}; i++) { if (w[i] < .002) continue;
       float a = samp(g, m, mu, slot[i].x), c = samp(g, m, mu, slot[i].y);
-      float v = mix(a * a, c * c, tmix) * ${HEAD};       // time interpolation is linear in AOD
-      float s = min(sqrt(v), 1.); vec4 L = texture(lut, vec2((s * 255. + .5) / 256., (float(i) + .5) / ${N}.));
+      a *= ${TOP}; c *= ${TOP};
+      float s = pw[i] > 1.5 ? sqrt(mix(a * a, c * c, tmix)) : mix(a, c, tmix); s = min(s, 1.);   // time interpolation is linear in the physical value
+      vec4 L = texture(lut, vec2((s * 255. + .5) / 256., (float(i) + .5) / ${N}.));
       float al = L.a * w[i]; sum += L.rgb * al * al; wt += al * al; clear *= 1. - al; }
     if (wt > 0.) col = mix(col, sum / wt, 1. - clear);
     col = mix(col, rim, .34 * pow(1. - mu, 5.));
@@ -81,7 +82,7 @@ const pr = gl.createProgram();
 gl.attachShader(pr, sh(gl.VERTEX_SHADER, `#version 300 es
 void main(){ gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0, 1); }`));
 gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); gl.useProgram(pr); gl.bindVertexArray(gl.createVertexArray());
-const U = n => gl.getUniformLocation(pr, n), u = Object.fromEntries(['C', 'R', 'lat0', 'lon0', 'tmix', 'rim', 'w', 'slot', 'fine', 'G', 'nightOn', 'night', 'lut', 'data'].map(n => [n, U(n)]));
+const U = n => gl.getUniformLocation(pr, n), u = Object.fromEntries(['C', 'R', 'lat0', 'lon0', 'tmix', 'rim', 'w', 'pw', 'slot', 'fine', 'G', 'nightOn', 'night', 'lut', 'data'].map(n => [n, U(n)]));
 const par = (t, f, s, w) => { gl.texParameteri(t, gl.TEXTURE_MIN_FILTER, f); gl.texParameteri(t, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(t, gl.TEXTURE_WRAP_S, s); gl.texParameteri(t, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); };
 gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 const tNight = gl.createTexture(), tLut = gl.createTexture(); let tData = null;
@@ -89,7 +90,7 @@ gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tNight); gl.texImag
 gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tLut); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, N, 0, gl.RGBA, gl.UNSIGNED_BYTE, lut); par(gl.TEXTURE_2D, gl.LINEAR, gl.CLAMP_TO_EDGE);
 const allocData = () => { if (tData) gl.deleteTexture(tData); tData = gl.createTexture(); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tData); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.R8, GW, GH, N * SLOTS); par(gl.TEXTURE_2D_ARRAY, gl.LINEAR, gl.REPEAT); gl.uniform2f(u.G, GW, GH); };
 allocData();
-gl.uniform1i(u.night, 0); gl.uniform1i(u.lut, 1); gl.uniform1i(u.data, 2);
+gl.uniform1fv(u.pw, LAYERS.map(L => L.power)); gl.uniform1i(u.night, 0); gl.uniform1i(u.lut, 1); gl.uniform1i(u.data, 2);
 let nightT = 0;
 { const big = tier === 'hi' && gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 8192 && Math.min(screen.width, screen.height) * devicePixelRatio > 1100 && !matchMedia('(pointer:coarse)').matches;
   get(`/night-${tier === 'lo' ? 2048 : big ? 8192 : 4096}.webp`).then(r => r.blob()).then(createImageBitmap).then(b => { gl.activeTexture(gl.TEXTURE0); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, b); gl.generateMipmap(gl.TEXTURE_2D); par(gl.TEXTURE_2D, gl.LINEAR_MIPMAP_LINEAR, gl.REPEAT);
@@ -117,21 +118,24 @@ function setTier(t) { tier = t; setGrid(); for (const row of slots) row.forEach(
 /* ---------- state ---------- */
 let sel = 0, wCur = LAYERS.map((_, i) => +(i === 0)), T = 0, shown = { i: 0, f: 0 }, playing = !matchMedia('(prefers-reduced-motion:reduce)').matches, spinning = playing, dirty = true;
 let lat = LAYERS[0].home[0] * RAD, lon = LAYERS[0].home[1] * RAD, zoom = 1, zoomT = 1, fly = null, vel = [0, 0], rim = [...LAYERS[0].rim];
-const ALL = { id: 'all', name: 'Together', role: 'The whole crowd', text: 'All six at once, each in its own colour. Where they mix, the one highest on its own scale leads.', home: [12, 40], spin: 4, accent: '#e8f0f6', rim: [.16, .46, 1] };
-const cur = () => sel === N ? ALL : LAYERS[sel], on = j => sel === N || sel === j;
+const ALL = { id: 'all', group: 'aerosol', name: 'Together', role: 'The whole crowd', text: 'All six at once, each in its own colour. Where they mix, the one highest on its own scale leads.', home: [12, 40], spin: 4, accent: '#e8f0f6', rim: [.16, .46, 1] };
+const cur = () => sel === N ? ALL : LAYERS[sel], on = j => sel === N ? LAYERS[j].group === 'aerosol' : sel === j;
 const fmtDay = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 [...LAYERS, ALL].forEach((L, j) => { const b = document.createElement('button'); b.textContent = L.name; b.style.setProperty('--c', L.accent); b.onclick = () => pick(j); $('layers').append(b); });
+const lastIn = { aerosol: 0, weather: LAYERS.findIndex(L => L.group === 'weather') };      // each group reopens on the layer last seen
+for (const [g, n] of [['aerosol', 'Aerosols'], ['weather', 'Weather and gases']]) { const b = document.createElement('button'); b.textContent = n; b.dataset.g = g; b.onclick = () => { if (cur().group !== g) pick(lastIn[g]); }; $('groups').append(b); }
 function pick(j, first) {
-  sel = j; const L = cur(); document.documentElement.style.setProperty('--accent', L.accent);
+  sel = j; const L = cur(); lastIn[L.group] = j;
+  [...$('groups').children].forEach(b => b.setAttribute('aria-pressed', b.dataset.g === L.group)); [...$('layers').children].forEach((b, i) => b.hidden = (LAYERS[i] || ALL).group !== L.group); document.documentElement.style.setProperty('--accent', L.accent);
   [...$('layers').children].forEach((b, i) => b.setAttribute('aria-pressed', i === j));
   if (!first) $('layers').children[j].scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
   $('role').textContent = L.role; $('text').textContent = L.text;
   const all = j === N; $('scale').className = all ? 'all' : ''; $('ticks').replaceChildren();
-  $('scaleName').textContent = all ? 'Optical depth, zero to the value shown' : `${L.name} aerosol optical depth (dimensionless)`;
-  if (all) LAYERS.forEach((l, q) => { const s = document.createElement('span'); s.textContent = `${l.name} ${l.max}+`; s.style.setProperty('--g', `linear-gradient(90deg,${[0, 64, 128, 192, 255].map(i => `rgb(${over(q, i)})`)})`); $('ticks').append(s); });
+  $('scaleName').textContent = all ? 'Optical depth, zero to the value shown' : L.label;
+  if (all) LAYERS.forEach((l, q) => { if (l.group !== 'aerosol') return; const s = document.createElement('span'); s.textContent = `${l.name} ${l.max}+`; s.style.setProperty('--g', `linear-gradient(90deg,${[0, 64, 128, 192, 255].map(i => `rgb(${over(q, i)})`)})`); $('ticks').append(s); });
   else { const c = $('bar').getContext('2d'), im = c.createImageData(1024, 1); for (let x = 0; x < 1024; x++) im.data.set([...over(j, x >> 2), 255], x * 4); c.putImageData(im, 0, 0);
-    L.ticks.forEach(v => { const s = document.createElement('span'); s.textContent = v === L.max ? v + '+' : v; if (v === L.max) s.className = 'end'; s.style.left = Math.sqrt(v / L.max) * 100 + '%'; $('ticks').append(s); }); }
+    L.ticks.forEach(v => { const s = document.createElement('span'); s.textContent = v === L.max ? v + '+' : v; if (v === L.max) s.className = 'end'; s.style.left = ((v - L.min) / (L.max - L.min)) ** (1 / L.power) * 100 + '%'; $('ticks').append(s); }); }
   if (!first) { let dl = L.home[1] * RAD - lon; dl = Math.atan2(Math.sin(dl), Math.cos(dl)); fly = { t: 0, a: lat, b: L.home[0] * RAD, c: lon, d: dl }; vel = [0, 0]; zoomT = 1; spinning = playing; }
   history.replaceState(null, '', '#' + L.id); $('probe').hidden = true; dirty = true; if (!first) resize();
 }
@@ -164,13 +168,13 @@ function pickLL(x, y) { const q = [(x - V.x) / R(), (V.y - y) / R()], F = Math.s
   const t = -b - Math.sqrt(k), X = t * d[0], Y = t * d[1], Z = DIST + t * d[2];
   let o = lon + Math.atan2(X, Z * Math.cos(lat) - Y * Math.sin(lat)); o = Math.atan2(Math.sin(o), Math.cos(o)); return [Math.asin(Y * Math.cos(lat) + Z * Math.sin(lat)) / RAD, o / RAD]; }
 const pc = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
-const at = (j, i, x, y) => { const s = slots[j][i % SLOTS]; if (s?.i !== i) return null; pc.drawImage(s.b, -x, -y); return (pc.getImageData(0, 0, 1, 1).data[1] / 255) ** 2 * HEAD * LAYERS[j].max; };
+const at = (j, i, x, y) => { const s = slots[j][i % SLOTS]; if (s?.i !== i) return null; pc.drawImage(s.b, -x, -y); const L = LAYERS[j]; return L.min + (L.max - L.min) * (pc.getImageData(0, 0, 1, 1).data[1] / 255 * TOP) ** L.power; };
 function value(j, la, lo) { const x = Math.round((lo + 180) / 360 * GW) % GW, y = Math.round((90 - la) / 180 * (GH - 1)), a = at(j, shown.i, x, y), b = at(j, Math.min(shown.i + 1, NT - 1), x, y); return a === null || b === null ? null : a + (b - a) * shown.f; }
 let mouse = null;
 function probe() { const p = $('probe'), g = mouse && pickLL(...mouse); if (!g) { p.hidden = true; return; }
   const [la, lo] = g, rows = LAYERS.map((L, j) => on(j) && [L, value(j, la, lo)]).filter(r => r && r[1] !== null).sort((a, b) => b[1] - a[1]).slice(0, 3); if (!rows.length) return;
   p.replaceChildren(); const pos = document.createElement('i'); pos.textContent = `${Math.abs(la).toFixed(1)}°${la < 0 ? 'S' : 'N'} ${Math.abs(lo).toFixed(1)}°${lo < 0 ? 'W' : 'E'}`; p.append(pos);
-  for (const [L, v] of rows) { const r = document.createElement('div'); r.textContent = `${L.name} ${v >= .995 * HEAD * L.max ? 'over ' + (HEAD * L.max).toFixed(2) : v.toFixed(3)}`; r.style.color = L.accent; p.append(r); }
+  for (const [L, v] of rows) { const r = document.createElement('div'); const cap = L.min + (L.max - L.min) * TOP ** L.power; r.textContent = `${L.name} ${v >= .995 * cap ? 'over ' + +cap.toFixed(2) : L.min && v <= L.min ? 'under ' + L.min : v.toFixed(L.digits)}${L.unit && ' ' + L.unit}`; r.style.color = L.accent; p.append(r); }
   p.hidden = false; const b = p.getBoundingClientRect(); p.style.left = Math.min(mouse[0] + 16, innerWidth - b.width - 8) + 'px'; p.style.top = Math.max(8, mouse[1] - b.height - 12) + 'px'; }
 const pts = new Map(); let pinch = 0, last = 0;
 $('gl').onpointerdown = e => { $('gl').setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); vel = [0, 0]; fly = null; pinch = 0; if (e.pointerType !== 'mouse') { mouse = [e.clientX, e.clientY]; probe(); } };
@@ -195,7 +199,8 @@ function tick(now) {
   $('wait').hidden = waitT < .4;
   for (let j = 0; j < N; j++) { const ok = slots[j][shown.i % SLOTS]?.i === shown.i && slots[j][(shown.i + 1) % SLOTS]?.i === shown.i + 1, g = ok && on(j) ? 1 : 0;
     if (!ok) { if (wCur[j]) { wCur[j] = 0; dirty = true; } } else if (wCur[j] !== g) { wCur[j] += Math.sign(g - wCur[j]) * Math.min(Math.abs(g - wCur[j]), dt * 2); dirty = true; }
-    if (!on(j) && wCur[j] > 0 && playing) load(j, want + 1); }
+    if (!on(j) && wCur[j] > 0 && playing) load(j, want + 1);
+    if (!on(j) && !wCur[j]) slots[j].forEach((s, k) => { if (s) { s.b.close(); slots[j][k] = null; } }); }      // free hidden layers
   rim = rim.map((v, k) => { const d = L.rim[k] - v; if (Math.abs(d) > .002) dirty = true; return v + d * Math.min(1, dt * 4); });
   if (fly) { fly.t = Math.min(1, fly.t + dt / 1.6); const s = fly.t * fly.t * (3 - 2 * fly.t); lat = fly.a + (fly.b - fly.a) * s; lon = fly.c + fly.d * s; if (fly.t === 1) fly = null; dirty = true; }
   else if (!pts.size) { if (spinning && playing) { lon -= L.spin * RAD * dt; dirty = true; }

@@ -6,7 +6,7 @@ import json, os, re, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import requests
-from encode import LAYERS, OUT, paths, write
+from encode import LAYERS, OUT, missing, write
 from fetch_species import read
 from fetch_data import ROOT                    # path set up by fetch_species
 N, KEEP, MIN, FMT, H3 = int(os.environ.get("WINDOW", 136)), 16, int(os.environ.get("MIN_STEPS", 24)), "%Y%m%d_%H%M", timedelta(hours=3)
@@ -17,17 +17,18 @@ def listing(day):
             r = requests.get(f"{ROOT}/Y{day:%Y}/M{day:%m}/D{day:%d}/", timeout=(15, 45))
             if r.status_code == 404: return set()
             r.raise_for_status()
-            return {datetime.strptime(s, FMT) for s in re.findall(r"tavg3_2d_aer_Nx\.(\d{8}_\d{4})\.V01\.nc4", r.text)}
+            return set.intersection(*({datetime.strptime(s, FMT) for s in re.findall(f + r"\.(\d{8}_\d{4})\.V01\.nc4", r.text)}
+                                      for f in {L["file"] for L in LAYERS}))         # steps where every source file is out
         except requests.RequestException:
             if k == 3: raise
             time.sleep(20 * (k + 1))
 
-def have(t): return all(os.path.exists(p) for p in paths(f"{t:{FMT}}"))
+def have(t): return not missing(f"{t:{FMT}}")
 STOP = time.monotonic() + 60 * float(os.environ.get("BUDGET_MIN", 15))
 def fetch(t):
     if time.monotonic() > STOP: return 0
     s = time.monotonic()
-    try: write(read(t), f"{t:{FMT}}")
+    try: st = f"{t:{FMT}}"; todo = missing(st); write(read(t, todo), st, todo)
     except (OSError, AssertionError) as e: print("skipped", t, repr(e)[:200], flush=True); return 0
     print("added", t, f"{time.monotonic() - s:.0f}s", flush=True); return 1
 
