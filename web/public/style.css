@@ -126,3 +126,8 @@ body.replay #groups,body.replay #layers,body.replay #about,body.replay #find{vis
 body.replay #card,body.replay #ahead,body.replay #hours,body.replay #ff,body.replay #scredit{display:none}
 /* Keeps small text readable over the stars */
 #about,#foot{text-shadow:0 0 4px #000,0 0 8px #000}
+#card .tabs{gap:14px;flex-wrap:wrap}
+#card .shot img{transition:opacity .25s}
+#card .shot .year{position:absolute;left:12px;bottom:8px;padding:0;font-size:28px;font-weight:500;color:#fff;text-shadow:0 0 6px #000,0 0 14px #000;font-variant-numeric:tabular-nums}
+#card .step input{flex:1;margin-left:16px;height:40px;accent-color:#fff;background:none}
+#card .step button{min-width:48px;text-align:left}

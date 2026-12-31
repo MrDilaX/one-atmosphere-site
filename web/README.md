@@ -1,6 +1,6 @@
 # Aerosol globe
 
-Interactive WebGL globe of ten NASA GEOS-FP layers (six aerosols, water vapour, rain, jet stream, carbon monoxide), served as static assets by a Cloudflare Worker.
+Interactive WebGL globe of ten NASA GEOS-FP layers (six aerosols, water vapour, rain, jet stream, carbon monoxide), served by a Cloudflare Worker (static files plus one small picture cache).
 
     npm install
     npm run dev       # local preview
@@ -28,7 +28,12 @@ Light-mode readings are slightly smoothed.
 ## Satellites
 `public/sats.js` works out each position in the browser (SGP4, satellite.js, MIT) from CelesTrak orbit data in `data/sats.json`.
 `tools/fetch_sats.py` refreshes that file at most every 6 hours, during the live job. Heights above 1,900 km are drawn closer than they are.
-Photos are loaded by the visitor's browser directly from NASA GIBS: NOAA-20/21 (daily), Landsat and Sentinel-2 (30 m, some days old), GOES and Himawari (weather).
+Wide and weather photos come straight from NASA GIBS: NOAA-20/21 (daily), GOES and Himawari (weather).
+Close-ups (`public/sharp.js`) come straight from Microsoft's Planetary Computer: Sentinel-2 (10 m) and Landsat 8/9 (30 m). The satellite's own cloud map picks the newest photo with at least 70 % clear ground. If that archive does not answer, the 30 m NASA GIBS pictures are used.
+Time-lapse: one clear Sentinel-2 photo a year since 2015, from one orbit and map tile, near the same time of year where possible.
+Weather for Europe, Africa and the Indian Ocean is EUMETSAT's Meteosat, through `worker/index.js`. EUMETSAT asks sites not to send every visitor to its server, so a Durable Object fetches each 30 degree tile of a half-hourly frame at most once and allows about two requests a minute in total. When that allowance is used up, the older frame or a "try again later" message is shown. Never make the page ask EUMETSAT directly.
+Credits required on the page: "Contains modified Copernicus Sentinel data", "Contains modified EUMETSAT Meteosat data", and USGS for Landsat.
+The request recipes for these archives were learned from dev-Armaan/satellites (MIT); no code was copied.
 NASA files daily NOAA pictures under the local solar day and the 30 m layers under the UTC day (the first point learned from dev-Armaan/satellites, then checked).
 Photo times are estimated from the orbit; pass times are predictions. City names: GeoNames (CC BY 4.0).
 The place card lists the last 7 days of daylight passes that have a photo. "Replay the pass" shows the calculated flight and camera strip with that day's real image.
