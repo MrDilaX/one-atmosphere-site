@@ -76,7 +76,7 @@ export async function start(app) {
   slider.oninput = () => { ahead = +slider.value; setFF(false); app.wake(); };
   $('ff').onclick = () => { if (ff) setFF(false); else if (ahead) { ahead = 0; slider.value = 0; setFF(false); } else setFF(true); app.wake(); };
   function clock() { const d = new Date(now()); $('sdate').textContent = `${dayName(d)} ${d.getUTCFullYear()}`; $('shour').textContent = `${hm(d)}:${pad(d.getUTCSeconds())} UTC${rp ? '' : ahead ? ` (+${Math.floor(ahead / 60)}:${pad(Math.floor(ahead % 60))})` : ''}`; $('dot').className = ahead || rp ? 'off' : ''; if (rp) { const k = Math.round((rp.T - rp.p.t) / 1000); $('rtext').textContent = `Replay: ${rp.p.s.name}, ${k < 0 ? `photo in ${Math.floor(-k / 60)}:${pad(-k % 60)}` : 'photo taken'}`; }
-    const age = (Date.now() / 1000 - j.fetched) / 86400; $('scredit').textContent = `Positions calculated from CelesTrak orbit data${age > 4 ? `, ${Math.round(age)} days old, so they may be off` : ''}. Daylight side: ${app.photo.day ? `NOAA-20 photos of ${dayName(new Date(app.photo.day))}` : 'loading'}, NASA GIBS. Places: GeoNames.`; }
+    const age = (Date.now() / 1000 - j.fetched) / 86400; $('scredit').textContent = `Positions calculated from CelesTrak orbit data${age > 4 ? `, ${Math.round(age)} days old, so they may be off` : ''}. Daylight side: ${app.photo.day ? `${app.photo.who} photos of ${dayName(new Date(app.photo.day))}` : 'loading'}, NASA GIBS. Places: GeoNames.`; }
 
   /* ---------- cards ---------- */
   const card = $('card'), close = () => { stopReplay(); token++; card.hidden = true; sel = spot = path = null; app.wake(); };

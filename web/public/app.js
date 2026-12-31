@@ -99,13 +99,20 @@ allocData();
 gl.uniform1fv(u.pw, LAYERS.map(L => L.power)); gl.uniform1i(u.night, 0); gl.uniform1i(u.lut, 1); gl.uniform1i(u.data, 2); gl.uniform1i(u.photo, 3);
 let nightT = 0, photoT = 0; const photo = { day: null };
 const tPhoto = gl.createTexture(); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, tPhoto); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array(3)); par(gl.TEXTURE_2D, gl.LINEAR, gl.REPEAT);
-// Yesterday's real daylight pictures of the whole Earth, taken by NOAA-20 and served by NASA GIBS.
+// The newest whole-Earth daylight picture, taken by NOAA-20 or NOAA-21 and served by NASA GIBS.
+// A day can lack an orbit for hours (a black slit), so a tiny preview of each is checked first.
+const earth = (n, day, w) => get(`https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.1.1&SRS=EPSG:4326&LAYERS=VIIRS_NOAA${n}_CorrectedReflectance_TrueColor&FORMAT=image/jpeg&WIDTH=${w}&HEIGHT=${w / 2}&BBOX=-180,-90,180,90&TIME=${day}`).then(r => r.blob()).then(b => createImageBitmap(b));
+async function gap(n, day) {                                 // share of empty pixels between 50 N and 50 S
+  const b = await earth(n, day, 360), c = document.createElement('canvas'); c.width = 360; c.height = 100; const g = c.getContext('2d'); g.drawImage(b, 0, -40); b.close();
+  const a = g.getImageData(0, 0, 360, 100).data; let k = 0; for (let i = 0; i < a.length; i += 4) if (a[i] + a[i + 1] + a[i + 2] < 9) k++; return k / 36000;
+}
 async function loadPhoto() {
-  if (photo.busy) return; photo.busy = true; const w = tier === 'lo' ? 2048 : 4096;
-  for (let back = 1; back < 4; back++) try {
-    const day = new Date(Date.now() - back * 864e5).toISOString().slice(0, 10);
-    const b = await createImageBitmap(await get(`https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.1.1&SRS=EPSG:4326&LAYERS=VIIRS_NOAA20_CorrectedReflectance_TrueColor&FORMAT=image/jpeg&WIDTH=${w}&HEIGHT=${w / 2}&BBOX=-180,-90,180,90&TIME=${day}`).then(r => r.blob()));
-    gl.activeTexture(gl.TEXTURE3); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, b); gl.generateMipmap(gl.TEXTURE_2D); par(gl.TEXTURE_2D, gl.LINEAR_MIPMAP_LINEAR, gl.REPEAT); b.close(); photo.day = day; photoT = performance.now(); dirty = true; return;
+  if (photo.busy) return; photo.busy = true; const w = tier === 'lo' ? 2048 : 4096, seen = [];
+  for (let back = 1; back < 4 && !seen.some(x => x.gap < .005); back++) { const day = new Date(Date.now() - back * 864e5).toISOString().slice(0, 10);
+    for (const n of [20, 21]) { try { seen.push({ n, day, gap: await gap(n, day) }); } catch (e) { console.warn(e); } if (seen[seen.length - 1]?.gap < .005) break; } }
+  for (const { n, day } of seen.sort((a, b) => a.gap - b.gap).slice(0, 3)) try {
+    const b = await earth(n, day, w);
+    gl.activeTexture(gl.TEXTURE3); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, b); gl.generateMipmap(gl.TEXTURE_2D); par(gl.TEXTURE_2D, gl.LINEAR_MIPMAP_LINEAR, gl.REPEAT); b.close(); photo.day = day; photo.who = 'NOAA-' + n; photoT = performance.now(); dirty = true; return;
   } catch (e) { console.warn(e); }
   photo.busy = false;
 }
