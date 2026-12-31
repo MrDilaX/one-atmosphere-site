@@ -25,6 +25,20 @@ Weak devices get quarter-size data (`public/data/lo`), a smaller night map, a si
 picks it from memory and texture limits, and switches at run time if frames are slow. Force with `?q=lo` or `?q=hi`.
 Light-mode readings are slightly smoothed.
 
+## Satellites
+`public/sats.js` works out each position in the browser (SGP4, satellite.js, MIT) from CelesTrak orbit data in `data/sats.json`.
+`tools/fetch_sats.py` refreshes that file at most every 6 hours, during the live job. Heights above 1,900 km are drawn closer than they are.
+Photos are loaded by the visitor's browser directly from NASA GIBS: NOAA-20/21 (daily), Landsat and Sentinel-2 (30 m, some days old), GOES and Himawari (weather).
+NASA files daily NOAA pictures under the local solar day and the 30 m layers under the UTC day (the first point learned from dev-Armaan/satellites, then checked).
+Photo times are estimated from the orbit; pass times are predictions. City names: GeoNames (CC BY 4.0).
+The place card lists the last 7 days of daylight passes that have a photo. "Replay the pass" shows the calculated flight and camera strip with that day's real image.
+Share links look like `#satellites/lat,lon/NOAA-21/2026-12-30T08:02Z`. The air reading uses the nearest 3-hourly field; its rank is against the whole globe at that time.
+
+## Star background
+`stars.bin` holds 41,411 real stars to magnitude 8 (`stars-lo.bin`: 15,544 to magnitude 7, for light mode) and `milkyway.webp` the Milky Way.
+`tools/build_stars.py` builds them from the d3-celestial catalogue files (BSD-3-Clause, (c) 2015 Olaf Frohn; stars from ESA's Hipparcos catalogue).
+The patterns are real, but the view is wide-angle and drifts slowly with the globe, so it is not the exact sky behind Earth at the shown time.
+
 ## Data
 
 `public/layers.json` defines every layer: source file, variables, scale, colours and text. To add one, add an entry there.

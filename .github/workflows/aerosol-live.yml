@@ -47,6 +47,12 @@ jobs:
         timeout-minutes: 22        # a hung download fails this step, so the save below still runs
         run: python tools/update_live.py
         working-directory: web
+      # Public orbit data for the Satellites group. A failure keeps the previous file and never blocks the update.
+      - if: steps.data.outputs.window
+        continue-on-error: true
+        timeout-minutes: 4
+        run: python tools/fetch_sats.py
+        working-directory: web
       - id: deploy
         if: steps.data.outputs.window && (steps.data.outputs.changed == 'true' || github.event_name != 'schedule')
         working-directory: web
@@ -56,7 +62,7 @@ jobs:
           npx wrangler deploy
           echo "${{ steps.data.outputs.window }}" > .deployed
       # Downloads are kept even if a later step fails; .deployed only changes after a successful deploy.
-      - if: always() && steps.ready.outputs.ok && (steps.data.outputs.changed == 'true' || steps.data.outcome == 'failure')
+      - if: always() && steps.ready.outputs.ok && (steps.data.outputs.changed == 'true' || steps.data.outputs.progress == 'true' || steps.data.outcome == 'failure')
         uses: actions/cache/save@v6
         with:
           path: |
