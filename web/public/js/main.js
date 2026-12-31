@@ -268,7 +268,8 @@ const openCables = () => {
       m.startCables({
         view: () => ({ x: V.x, y: V.y, r: R(), lat, lon, density: snap ? V.d : 0 }),
         test: (c) => cur().test(c),
-        accent: () => cur().accent,
+        lite: () => tier === 'lo',
+        calm: () => matchMedia('(prefers-reduced-motion:reduce)').matches,
         wake: () => {
           dirty = true;
         },
@@ -364,7 +365,6 @@ function pick(j, first) {
   $('text').textContent = L.text;
   document.body.classList.toggle('sat', isSat());
   document.body.classList.toggle('cable', isCable());
-  $('key').style.setProperty('--c', L.accent);
   if (sky) sky.show(isSat());
   else if (isSat()) openSky();
   cables?.close();
@@ -761,7 +761,7 @@ function tick(now) {
     if (fly.t === 1) fly = null;
     dirty = true;
   } else if (!pts.size) {
-    if (spinning && playing) {
+    if (spinning && playing && !(isCable() && tier === 'lo')) {
       lon -= L.spin * RAD * dt;
       dirty = true;
     }
@@ -781,9 +781,9 @@ function tick(now) {
   const nOn = nightT ? Math.min(1, (now - nightT) / 700) : 0;
   if (nOn < 1 && nightT) dirty = true;
   if (sat && sky && sky.frame(now, dt, dirty)) dirty = true;
+  if (isCable()) cables?.frame(now, dirty);
   if (!dirty) return;
   dirty = false;
-  if (isCable()) cables?.draw();
   drew = !snap;
   const d = V.d,
     c = $('gl');
@@ -899,7 +899,7 @@ async function saveView() {
   const credit = sat
     ? $('scredit').textContent
     : isCable()
-      ? 'Dashed lines are estimated routes. ' + $('ccredit').textContent.trim().replace(/\s+/g, ' ')
+      ? 'Colour shows length. Dotted routes are estimates. ' + $('ccredit').textContent.trim().replace(/\s+/g, ' ')
       : 'Data: NASA GMAO GEOS-FP. Night lights: NASA Black Marble 2016. Stars: Hipparcos, d3-celestial.';
   const caption = {
     title: sel === N ? 'Aerosols together' : L.name,

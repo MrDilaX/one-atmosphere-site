@@ -9,7 +9,7 @@ An interactive globe of what is in the air right now, and of the satellites watc
 - **Aerosols:** sea salt, dust, smoke, soot, sulfate and nitrate, from NASA's GEOS-FP model, every 3 hours
 - **Weather and gases:** water vapour, rain and snow, the jet stream and carbon monoxide
 - **Satellites:** 26 real satellites at their calculated positions. Tap the ground to see the newest photos, replay the pass that took one, or play one clear photo a year since 2015
-- **Submarine cables:** 240 mapped by OpenStreetMap contributors, plus 50 estimated routes drawn dashed
+- **Submarine cables:** 240 mapped by OpenStreetMap contributors, plus 50 estimated routes drawn as dots
 - **Save and share:** pictures of the globe, photos and time-lapse videos, each with its date and credit, plus a full-screen viewer with zoom
 - **Light mode** for old phones, chosen automatically
 

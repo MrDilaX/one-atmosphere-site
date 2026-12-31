@@ -64,7 +64,7 @@ export const CABLES = [
     name: 'All cables',
     role: 'The nervous system',
     text: 'Nearly everything you send overseas travels through lines like these on the sea floor. Tap one to meet it.',
-    accent: '#5ce1ff',
+    accent: '#7cc4ff',
   },
   {
     id: 'ocean-crossers',
@@ -72,7 +72,7 @@ export const CABLES = [
     name: 'Ocean crossers',
     role: 'The marathon runners',
     text: 'More than 3,000 km each. The longest run past whole continents.',
-    accent: '#ff9f6e',
+    accent: '#d9a0ff',
   },
   {
     id: 'short-hops',
@@ -80,6 +80,6 @@ export const CABLES = [
     name: 'Short hops',
     role: 'The neighbours',
     text: 'Under 3,000 km each, linking islands and nearby coasts.',
-    accent: '#a5f07c',
+    accent: '#5fe3cf',
   },
 ].map((s) => ({ ...s, group: 'cable', home: [20, 40], spin: 2, rim: [0.16, 0.46, 1] }));

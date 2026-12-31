@@ -1002,15 +1002,29 @@ body.cable #key {
   gap: 4px 18px;
   font-size: 14px;
 }
+#key b {
+  flex: 0 0 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #4fe3c1, #4cc9f0, #5b9dff, #8f86ff, #d27bff, #ff86b7);
+}
+#key small {
+  flex: 0 0 100%;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  font-size: 13px;
+  color: var(--dim);
+}
 #key i {
   display: inline-block;
   width: 26px;
   margin-right: 8px;
   vertical-align: middle;
-  border-top: 2px solid var(--c);
+  border-top: 2px solid #7cc4ff;
 }
 #key i.guess {
-  border-top-style: dashed;
+  border-top: 3px dotted #7cc4ff;
 }
 #ccredit {
   margin-top: 8px;
