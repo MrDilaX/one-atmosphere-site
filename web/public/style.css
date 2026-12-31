@@ -936,3 +936,46 @@ body.sat #tools {
     margin-top: 4px;
   }
 }
+
+/* ---------- the place card keeps one size, and its rows stay on one line ---------- */
+#card {
+  width: 340px;
+  scrollbar-gutter: stable;
+}
+#card.place {
+  height: min(760px, calc(100vh - 60px));
+}
+#card .tabs {
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  gap: 10px;
+}
+#card .tabs button,
+#card .acts button,
+#card .week span,
+#groups button,
+#here,
+#tools button {
+  white-space: nowrap;
+}
+#card .acts {
+  gap: 0 14px;
+}
+@media (max-width: 820px), (max-aspect-ratio: 1/1) {
+  #card {
+    width: auto;
+  }
+  #card.place {
+    height: 66vh;
+    height: 66dvh;
+  }
+  #card .tabs {
+    justify-content: flex-start;
+    gap: 18px;
+  }
+}
+@media (min-width: 821px) and (min-aspect-ratio: 1/1) and (max-height: 560px) {
+  #card.place {
+    height: auto;
+  }
+}

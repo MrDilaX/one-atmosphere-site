@@ -22,6 +22,7 @@ export function createPlaceCard({ app, card, photos, open, current, select, repl
       note = el('p', null, 'fine'),
       acts = el('div', null, 'acts'),
       air = el('div', null, 'air');
+    card.classList.add('place');
     card.append(tabs, pic, step, cap, note, acts, air);
     const mark = (b) => [...tabs.children].forEach((x) => x.setAttribute('aria-pressed', x === b)),
       wait = () => {
@@ -75,7 +76,7 @@ export function createPlaceCard({ app, card, photos, open, current, select, repl
       cap.textContent = `${r.who}, ${r.when}`;
       note.textContent = r.note;
       if (r.pass) {
-        const b = el('button', 'Replay the pass');
+        const b = el('button', 'Replay');
         b.onclick = () => replay(r, b);
         acts.append(b);
       }
@@ -459,7 +460,7 @@ export function createPlaceCard({ app, card, photos, open, current, select, repl
         b.append(
           im,
           el('span', r.who + (r.tag || '')),
-          el('span', `${dayName(new Date(r.at))} ${hourMinute(new Date(r.at))} UTC`),
+          el('span', `${dayName(new Date(r.at))} ${hourMinute(new Date(r.at))}`),
         );
         row.append(b);
         u7.append(row);
@@ -477,7 +478,7 @@ export function createPlaceCard({ app, card, photos, open, current, select, repl
       (none
         ? `${none} more daylight ${none === 1 ? 'pass has' : 'passes have'} no photo here yet.`
         : week.length
-          ? 'Times are estimated from the orbits.'
+          ? 'Times are in UTC, estimated from the orbits.'
           : 'No daylight passes either.');
     const a = await passes(['NOAA-2'], la, lo, t, t + 1.5 * 864e5, 2, me);
     if (me !== current()) return;

@@ -57,7 +57,7 @@ export async function start(app) {
       : shot(r.layer, bb, r.time, (big ? 1024 : 1400) / (app.lite() ? 2 : 1));
     await Promise.race([im.decode().catch(() => {}), new Promise((k) => setTimeout(k, 9000))]);
     btn.disabled = false;
-    btn.textContent = 'Replay the pass';
+    btn.textContent = 'Replay';
     if (me !== token || !app.active()) return;
     ahead = 0;
     slider.value = 0;
@@ -149,6 +149,7 @@ export async function start(app) {
   function open(title) {
     token++;
     card.replaceChildren();
+    card.classList.remove('place');
     const x = el('button', '×', 'x');
     x.setAttribute('aria-label', 'Close');
     x.onclick = close;
