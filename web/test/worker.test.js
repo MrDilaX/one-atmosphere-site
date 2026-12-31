@@ -28,3 +28,23 @@ test('the Meteosat cache is only asked for valid tiles', async () => {
   assert.equal((await ask('/api/meteosat/m9', { method: 'POST' }))[0], 405);
   assert.deepEqual(await ask('/'), [200, 'asset']);
 });
+
+test('the timer starts the update job only when a token is set', async (t) => {
+  const calls = [];
+  let status = 204;
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    calls.push([url, init]);
+    return new Response(null, { status });
+  });
+  assert.equal(await worker.scheduled({}, { GITHUB_REPO: 'a/b' }), false);
+  assert.equal(calls.length, 0);
+  const set = { GITHUB_REPO: 'a/b', GITHUB_TOKEN: 'secret' };
+  assert.equal(await worker.scheduled({}, set), true);
+  assert.equal(calls[0][0], 'https://api.github.com/repos/a/b/actions/workflows/aerosol-live.yml/dispatches');
+  assert.equal(calls[0][1].headers.authorization, 'Bearer secret');
+  assert.deepEqual(JSON.parse(calls[0][1].body), { ref: 'main', inputs: { only_if_new: 'true' } });
+  status = 403;
+  await assert.rejects(worker.scheduled({}, set), (e) => /403/.test(e.message) && !/secret/.test(e.message));
+});

@@ -4,7 +4,12 @@ name: Aerosol globe live update
 on:
   schedule:
     - cron: "37 */2 * * *"            # GitHub often delays or drops runs, so try more often than NASA publishes
-  workflow_dispatch:
+  workflow_dispatch:                  # started by the Cloudflare timer (web/worker/index.js) or by hand
+    inputs:
+      only_if_new:
+        description: Publish only if NASA has new fields
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: ["web/**", ".github/workflows/aerosol-live.yml"]
@@ -54,7 +59,7 @@ jobs:
         run: python tools/fetch_sats.py
         working-directory: web
       - id: deploy
-        if: steps.data.outputs.window && (steps.data.outputs.changed == 'true' || github.event_name != 'schedule')
+        if: steps.data.outputs.window && (steps.data.outputs.changed == 'true' || (github.event_name != 'schedule' && !inputs.only_if_new))
         working-directory: web
         run: |
           [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || unset CLOUDFLARE_ACCOUNT_ID
