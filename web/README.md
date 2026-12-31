@@ -79,3 +79,7 @@ The bundled sample covers the first few days only; the live job replaces it.
 ## Submarine cables
 
 `public/cables.json` is built once with `tools/build_cables.py` from the cable file of [roughly-here](https://github.com/GBerghoff/roughly-here); the scheduled job does not touch it. Entries marked `estimated` are not real routes and must stay visibly different on the page.
+
+## Link preview
+
+`public/preview.jpg` is the picture shown when the site is shared. If you host your own copy, change the `og:` addresses in `public/index.html`.
