@@ -6,7 +6,7 @@
     <title>One atmosphere, live</title>
     <meta
       name="description"
-      content="Interactive globe of NASA GEOS-FP fields: sea salt, dust, smoke and other aerosols, water vapour, rain, the jet stream and carbon monoxide."
+      content="Interactive globe of NASA GEOS-FP fields: sea salt, dust, smoke and other aerosols, water vapour, rain, the jet stream and carbon monoxide, plus live satellites and submarine cables."
     />
     <meta name="theme-color" content="#000000" />
     <link
@@ -55,8 +55,17 @@
           <button id="ff">Fast-forward</button>
           <div id="rbar"><span id="rtext"></span><button id="stop">Stop replay</button></div>
         </div>
+        <div id="key">
+          <b aria-hidden="true"></b><small><span>Short</span><span>Longest, 27,800 km</span></small>
+          <span><i></i>Mapped</span><span><i class="guess"></i>Estimated route</span>
+        </div>
         <div id="tools"><button id="snap">Save picture</button><button id="full">Full screen</button></div>
         <p id="scredit"></p>
+        <p id="ccredit">
+          Cables: ©
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a
+          >, ODbL. Estimates: GBerghoff/roughly-here. Not every cable is included, and some may be retired.
+        </p>
         <p id="credit">
           <span id="latest"></span>Data: NASA GMAO GEOS-FP, 3-hourly. Night lights: NASA Black Marble 2016. Stars:
           Hipparcos, d3-celestial.

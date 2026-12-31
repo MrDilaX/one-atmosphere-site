@@ -55,3 +55,31 @@ export const SATS = [
     accent: '#ff9ecb',
   },
 ].map((s) => ({ ...s, group: 'sat', home: null, spin: 0, rim: [0.16, 0.46, 1] }));
+
+/* The submarine cable groups; `test` picks the cables in cables.json by the length drawn */
+export const CABLES = [
+  {
+    id: 'cables',
+    test: () => true,
+    name: 'All cables',
+    role: 'The nervous system',
+    text: 'Nearly everything you send overseas travels through lines like these on the sea floor. Tap one to meet it.',
+    accent: '#7cc4ff',
+  },
+  {
+    id: 'ocean-crossers',
+    test: (c) => c.km >= 3000,
+    name: 'Ocean crossers',
+    role: 'The marathon runners',
+    text: 'More than 3,000 km each. The longest run past whole continents.',
+    accent: '#d9a0ff',
+  },
+  {
+    id: 'short-hops',
+    test: (c) => c.km < 3000,
+    name: 'Short hops',
+    role: 'The neighbours',
+    text: 'Under 3,000 km each, linking islands and nearby coasts.',
+    accent: '#5fe3cf',
+  },
+].map((s) => ({ ...s, group: 'cable', home: [20, 40], spin: 2, rim: [0.16, 0.46, 1] }));
