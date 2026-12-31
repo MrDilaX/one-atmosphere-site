@@ -60,7 +60,7 @@ void main(){
   float u2 = fract(uv.x + .5) - .5; vec2 dx = dFdx(uv), dy = dFdy(uv);
   float ax = dFdx(u2), ay = dFdy(u2); if (abs(ax) < abs(dx.x)) dx.x = ax; if (abs(ay) < abs(dy.x)) dy.x = ay;
   vec3 col = vec3(.016, .023, .066);
-  if (r > 1.35) { o = vec4(0., 0., 0., 1.); return; }
+  if (r > 1.35) { o = vec4(0.); return; }
   if (r < 1. + px) {
     vec3 n = textureGrad(night, uv, dx, dy).rgb;
     float dark = clamp(1. - (n.r * 255. - 40.) / 60., 0., 1.); n.r *= 1. - .24 * dark; n.b *= 1. - .08 * dark;
@@ -81,13 +81,13 @@ void main(){
     if (wt > 0.) col = mix(col, sum / wt, 1. - clear);
     col = mix(col, rim, .34 * pow(1. - mu, 5.));
   }
-  o = vec4(mix(col, air, clamp((r - 1.) / px + .5, 0., 1.)) + (r < 1.3 ? (hash(gl_FragCoord.xy) - .5) / 255. : 0.), 1);
+  o = vec4(mix(col, air, clamp((r - 1.) / px + .5, 0., 1.)) + (r < 1.3 ? (hash(gl_FragCoord.xy) - .5) / 255. : 0.), clamp(1.5 - (r - 1.) / px - 1., 0., 1.));   // the halo adds light over the stars
 }`;
 const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) fail('Shader error: ' + gl.getShaderInfoLog(x)); return x; };
 const pr = gl.createProgram();
 gl.attachShader(pr, sh(gl.VERTEX_SHADER, `#version 300 es
 void main(){ gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0, 1); }`));
-gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); gl.useProgram(pr); gl.bindVertexArray(gl.createVertexArray());
+gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); gl.useProgram(pr); const vao0 = gl.createVertexArray(); gl.bindVertexArray(vao0);
 const U = n => gl.getUniformLocation(pr, n), u = Object.fromEntries(['C', 'R', 'lat0', 'lon0', 'tmix', 'rim', 'w', 'pw', 'slot', 'fine', 'G', 'nightOn', 'night', 'lut', 'data', 'photo', 'sun'].map(n => [n, U(n)]));
 const par = (t, f, s, w) => { gl.texParameteri(t, gl.TEXTURE_MIN_FILTER, f); gl.texParameteri(t, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(t, gl.TEXTURE_WRAP_S, s); gl.texParameteri(t, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); };
 gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -234,6 +234,35 @@ $('gl').onpointerup = up; $('gl').onpointercancel = up; $('gl').onpointerleave =
 $('gl').addEventListener('wheel', e => { e.preventDefault(); zoomT = Math.min(5, Math.max(1, zoomT * Math.exp(-e.deltaY * (e.deltaMode ? .03 : .0015)))); dirty = true; }, { passive: false });
 const clampLat = x => Math.min(1.45, Math.max(-1.45, x));
 
+/* ---------- stars: the real sky (Hipparcos stars, Milky Way), drawn behind the globe ---------- */
+const sky3 = { n: 0, t: 0 }, prog = (v, f) => { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, '#version 300 es\n' + v)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, '#version 300 es\nprecision highp float;\n' + f)); gl.linkProgram(p); return p; };
+async function loadStars() {
+  const [buf, mw] = await Promise.all([get(tier === 'lo' ? '/stars-lo.bin' : '/stars.bin').then(r => r.arrayBuffer()), get('/milkyway.webp').then(r => r.blob()).then(b => createImageBitmap(b))]);
+  sky3.vao = gl.createVertexArray(); gl.bindVertexArray(sky3.vao); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, buf, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.UNSIGNED_SHORT, true, 6, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.UNSIGNED_BYTE, true, 6, 4); gl.bindVertexArray(vao0);
+  gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, mw); par(gl.TEXTURE_2D, gl.LINEAR, gl.REPEAT); mw.close();
+  sky3.stars = prog(`layout(location=0) in vec2 p; layout(location=1) in vec2 q; uniform mat3 M; uniform vec4 S; uniform float d, on, ui; out vec3 c;
+void main(){ float l = p.x * 6.2831853, b = (p.y - .5) * 3.14159265, m = q.x * 10.2 - 2., t = q.y; vec3 v = vec3(cos(b) * cos(l), cos(b) * sin(l), sin(b)) * M;
+  gl_Position = v.z > -.05 ? vec4(2., 2., 2., 1.) : vec4(S.xy * v.xy / -v.z, 0., 1.);
+  float f = pow(10., -.17 * m); gl_PointSize = max(2.5, d * (2.2 + 4.2 * f)); float a = min(1.1, 1.5 * f + .2) * smoothstep(8.4, 6.5, m);
+  c = mix(mix(vec3(.68, .79, 1.), vec3(1., .97, .92), smoothstep(0., .4, t)), vec3(1., .74, .5), smoothstep(.4, .9, t)) * a * on * mix(.35, 1., smoothstep(ui, ui + .06, gl_Position.x)); }`, `in vec3 c; out vec4 o; void main(){ vec2 p = gl_PointCoord * 2. - 1.; float k = exp(-dot(p, p) * 3.2) - .04; o = vec4(c * max(k, 0.), 0.); }`);
+  sky3.glow = prog(`void main(){ gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0, 1); }`, `uniform sampler2D mw; uniform mat3 M; uniform vec4 S; uniform float on; out vec4 o;
+void main(){ vec2 n = gl_FragCoord.xy * S.zw * 2. - 1.; vec3 v = M * normalize(vec3(n / S.xy, -1.)); float b = asin(clamp(v.z, -1., 1.)) * .63661977; vec2 uv = vec2(atan(v.y, v.x) / 6.2831853, .5 - b);
+  float m = abs(b) < .5 ? textureLod(mw, uv, 0.).r : 0.; vec3 c = vec3(.008, .011, .026) + mix(vec3(.09, .11, .2), vec3(.3, .25, .22), m) * m;
+  o = vec4(c * on + (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) / 255., 1.); }`);
+  for (const k of ['stars', 'glow']) sky3[k + 'U'] = Object.fromEntries(['M', 'S', 'd', 'on', 'mw', 'ui'].map(n => [n, gl.getUniformLocation(sky3[k], n)]));
+  sky3.n = buf.byteLength / 6; sky3.t = performance.now(); dirty = true;
+}
+/* The stars drift much less than the globe turns, so dragging and spinning stay calm to watch */
+function drawStars(c, on) {
+  const a = .1 + lon * .08, e = .43 + lat * .08, r = -1.15, [ca, sa, ce, se, cr, sr] = [Math.cos(a), Math.sin(a), Math.cos(e), Math.sin(e), Math.cos(r), Math.sin(r)];
+  const X = [sa, -ca, 0], Y = [-se * ca, -se * sa, ce], Z = [-ce * ca, -ce * sa, -se], mix2 = (p, q, s, t) => p.map((v, i) => v * s + q[i] * t), M = [...mix2(X, Y, cr, sr), ...mix2(X, Y, -sr, cr), ...Z];
+  const f = 3 * V.r * V.d, S = [2 * f / c.width, 2 * f / c.height, 1 / c.width, 1 / c.height];
+  for (const k of ['glow', 'stars']) { const U = sky3[k + 'U']; gl.useProgram(sky3[k]); gl.uniformMatrix3fv(U.M, false, M); gl.uniform4fv(U.S, S); gl.uniform1f(U.on, on);
+    if (k === 'glow') { gl.uniform1i(U.mw, 4); gl.drawArrays(gl.TRIANGLES, 0, 3); } else { gl.uniform1f(U.d, V.d); gl.uniform1f(U.ui, V.x > innerWidth / 2 - 1 && innerWidth > 820 && innerWidth > innerHeight ? 720 / innerWidth - 1 : -3); gl.uniform1f(U.on, V.x > innerWidth / 2 - 1 && innerWidth > innerHeight ? on : on * .7); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.bindVertexArray(sky3.vao); gl.drawArrays(gl.POINTS, 0, sky3.n); gl.bindVertexArray(vao0); } }
+  gl.useProgram(pr);
+}
+
 /* ---------- frame loop ---------- */
 const RATE = 135 / 24; let dayNow = 1, prev = 0, lab0 = '', waitT = 0, drew = false, hold = 0;
 function tick(now) {
@@ -257,7 +286,8 @@ function tick(now) {
   if (sat && sky && sky.frame(now, dt, dirty)) dirty = true;
   if (!dirty) return; dirty = false; drew = true;
   const d = V.d, c = $('gl'); gl.viewport(0, 0, c.width, c.height); const e = R() * d * 1.12, cx = V.x * d, cy = c.height - V.y * d;
-  gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.floor(cx - e), Math.floor(cy - e), Math.ceil(2 * e), Math.ceil(2 * e));
+  gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  const sOn = sky3.n ? Math.min(1, (now - sky3.t) / 1200) : 0; if (sky3.n) { gl.disable(gl.BLEND); drawStars(c, sOn); if (sOn < 1) dirty = true; } gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.floor(cx - e), Math.floor(cy - e), Math.ceil(2 * e), Math.ceil(2 * e));
   gl.uniform2f(u.C, V.x * d, c.height - V.y * d); gl.uniform1f(u.R, R() * d); gl.uniform1f(u.lat0, lat); gl.uniform1f(u.lon0, Math.atan2(Math.sin(lon), Math.cos(lon)));
   const pOn = sat && photoT ? Math.min(1, (now - photoT) / 900) : 0; if (sat && photoT && (pOn < 1 || sky && Math.abs(sky.day() - dayNow) > .01)) dirty = true;
   gl.uniform4f(u.sun, ...(sat && sky ? sky.sun() : [1, 0, 0]), sky ? pOn * (dayNow += (sky.day() - dayNow) * Math.min(1, dt * 5)) : 0); gl.uniform1f(u.tmix, shown.f); gl.uniform3fv(u.rim, rim); gl.uniform1fv(u.w, wCur); gl.uniform1f(u.nightOn, nOn); gl.uniform1i(u.fine, tier === 'lo' ? -1 : wCur.filter(v => v > .002).length < 3 ? 1 : 0);
@@ -272,4 +302,4 @@ const end = when[NT - 1]; $('latest').textContent = `Newest field: ${fmtDay(end)
 // A tab left open picks up newly deployed fields when it is next looked at.
 let born = Date.now(); document.addEventListener('visibilitychange', async () => { if (document.hidden || Date.now() - born < 36e5 || !$('card').hidden) return; born = Date.now();
   const t = await get('/data/times.json').then(r => r.json()).catch(() => null); if (t && t[t.length - 1] !== TIMES[NT - 1]) location.reload(); });
-setPlay(playing); resize(); document.fonts.ready.then(resize); requestAnimationFrame(t => { prev = t; tick(t); });
+setPlay(playing); resize(); loadStars().catch(console.warn); document.fonts.ready.then(resize); requestAnimationFrame(t => { prev = t; tick(t); });

@@ -33,6 +33,11 @@ Photo times are estimated from the orbit; pass times are predictions. City names
 The place card lists the last 7 days of daylight passes that have a photo. "Replay the pass" shows the calculated flight and camera strip with that day's real image.
 Share links look like `#satellites/lat,lon/NOAA-21/2026-12-30T08:02Z`. The air reading uses the nearest 3-hourly field; its rank is against the whole globe at that time.
 
+## Star background
+`stars.bin` holds 41,411 real stars to magnitude 8 (`stars-lo.bin`: 15,544 to magnitude 7, for light mode) and `milkyway.webp` the Milky Way.
+`tools/build_stars.py` builds them from the d3-celestial catalogue files (BSD-3-Clause, (c) 2015 Olaf Frohn; stars from ESA's Hipparcos catalogue).
+The patterns are real, but the view is wide-angle and drifts slowly with the globe, so it is not the exact sky behind Earth at the shown time.
+
 ## Data
 
 `public/layers.json` defines every layer: source file, variables, scale, colours and text. To add one, add an entry there.

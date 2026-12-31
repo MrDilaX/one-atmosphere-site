@@ -124,3 +124,5 @@ body.sat #find{display:flex;gap:14px;margin-top:18px;pointer-events:auto;align-i
 body.replay #rbar{display:flex}
 body.replay #groups,body.replay #layers,body.replay #about,body.replay #find{visibility:hidden}
 body.replay #card,body.replay #ahead,body.replay #hours,body.replay #ff,body.replay #scredit{display:none}
+/* Keeps small text readable over the stars */
+#about,#foot{text-shadow:0 0 4px #000,0 0 8px #000}
