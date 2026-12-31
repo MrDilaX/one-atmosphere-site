@@ -3,7 +3,7 @@ name: Aerosol globe live update
 # Needs the repository secret CLOUDFLARE_API_TOKEN (and CLOUDFLARE_ACCOUNT_ID if the token sees several accounts).
 on:
   schedule:
-    - cron: "23 */3 * * *"
+    - cron: "37 */2 * * *"            # GitHub often delays or drops runs, so try more often than NASA publishes
   workflow_dispatch:
   push:
     branches: [main]

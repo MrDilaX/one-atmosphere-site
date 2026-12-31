@@ -31,7 +31,7 @@ class RangeFile(io.RawIOBase):
     def _get(self, a, b):
         for k in range(6):
             try:
-                r = self.s.get(self.u, headers={"Range": f"bytes={a}-{b}"}, timeout=90, stream=True)
+                r = self.s.get(self.u, headers={"Range": f"bytes={a}-{b}"}, timeout=(15, 60), stream=True)
                 if r.status_code == 404:
                     raise FileNotFoundError(self.u)
                 r.raise_for_status()
