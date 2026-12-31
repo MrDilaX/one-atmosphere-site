@@ -52,3 +52,5 @@ To rebuild the night map:
     python3 ../seasalt/fetch_marble.py marble.png && python3 tools/build_night.py marble.png
 
 Sources: NASA GMAO GEOS-FP; NASA Black Marble 2016 via GIBS. Type: IBM Plex Sans (OFL).
+
+The bundled sample covers the first few days only; the live job replaces it.
