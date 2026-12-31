@@ -125,7 +125,35 @@ export class Meteosat extends DurableObject {
   }
 }
 
+/* Starts the update job on GitHub, whose own timer often runs late or not at all.
+   Needs the Worker secret GITHUB_TOKEN; without it nothing is sent. */
+export async function startUpdate(env) {
+  if (!env.GITHUB_TOKEN || !env.GITHUB_REPO) {
+    console.warn('timer: GITHUB_TOKEN or GITHUB_REPO is not set, so no update was started');
+    return false;
+  }
+  const r = await fetch(
+    `${env.GITHUB_API || 'https://api.github.com'}/repos/${env.GITHUB_REPO}/actions/workflows/aerosol-live.yml/dispatches`,
+    {
+      method: 'POST',
+      headers: {
+        accept: 'application/vnd.github+json',
+        authorization: `Bearer ${env.GITHUB_TOKEN}`,
+        'content-type': 'application/json',
+        'user-agent': 'aerosol-globe timer',
+      },
+      body: JSON.stringify({ ref: 'main', inputs: { only_if_new: 'true' } }),
+      signal: AbortSignal.timeout(20000),
+    },
+  );
+  // Thrown so that the failure shows in Cloudflare's list of past timer runs
+  if (!r.ok) throw new Error(`timer: GitHub answered ${r.status}`);
+  console.log('timer: update started');
+  return true;
+}
+
 export default {
+  scheduled: (event, env) => startUpdate(env),
   async fetch(req, env) {
     const m = new URL(req.url).pathname.match(/^\/api\/meteosat\/(m12|m9|m9ir)(?:\/(\d{13})\/(-?\d{1,2})\/(-?\d))?$/);
     if (!m)

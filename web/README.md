@@ -83,3 +83,12 @@ The bundled sample covers the first few days only; the live job replaces it.
 ## Link preview
 
 `public/preview.jpg` is the picture shown when the site is shared. If you host your own copy, change the `og:` addresses in `public/index.html`.
+
+## Timer
+
+GitHub's own schedule often runs late or skips runs, so the Worker also starts the update job every two hours (`triggers` in `wrangler.jsonc`). GitHub's schedule stays as a backup. The job publishes only when NASA has new fields.
+
+1. On GitHub, create a fine-grained token for this repository only, with the **Actions: Read and write** permission and nothing else.
+2. In Cloudflare, open the Worker, then Settings, then Variables and Secrets, and add it as a **Secret** named `GITHUB_TOKEN`.
+
+Without the secret the timer does nothing. If you host your own copy, change `GITHUB_REPO` in `wrangler.jsonc`. When the token expires the timer stops working, so replace it before then.
