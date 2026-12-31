@@ -75,3 +75,7 @@ To rebuild the night map:
 Sources: NASA GMAO GEOS-FP; NASA Black Marble 2016 via GIBS. Type: IBM Plex Sans (OFL).
 
 The bundled sample covers the first few days only; the live job replaces it.
+
+## Submarine cables
+
+`public/cables.json` is built once with `tools/build_cables.py` from the cable file of [roughly-here](https://github.com/GBerghoff/roughly-here); the scheduled job does not touch it. Entries marked `estimated` are not real routes and must stay visibly different on the page.

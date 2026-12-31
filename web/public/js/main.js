@@ -3,7 +3,7 @@
 import { createAir } from './air.js';
 import { buildRamps, overDark } from './color.js';
 import { newestDaylight } from './daylight.js';
-import { ALL, SATS } from './groups.js';
+import { ALL, CABLES, SATS } from './groups.js';
 import { captioned, fileName, savePicture } from './picture.js';
 import { FULLSCREEN, globeFragment } from './shaders.js';
 import { createStars } from './stars.js';
@@ -240,8 +240,9 @@ let lat = LAYERS[0].home[0] * RAD,
   fly = null,
   vel = [0, 0],
   rim = [...LAYERS[0].rim];
-const ITEMS = [...LAYERS, ALL, ...SATS],
-  isSat = () => sel > N;
+const ITEMS = [...LAYERS, ALL, ...SATS, ...CABLES],
+  isSat = () => cur().group === 'sat',
+  isCable = () => cur().group === 'cable';
 const cur = () => ITEMS[sel],
   on = (j) => (sel > N ? false : sel === N ? LAYERS[j].group === 'aerosol' : sel === j);
 let deep = location.hash.split('/').slice(1); // a shared link: #satellites/lat,lon/satellite/time
@@ -257,6 +258,32 @@ addEventListener('hashchange', () => {
     pick(i);
   }
 });
+let cables = null, // cables module, loaded the first time it is needed
+  cablesBusy = false;
+const openCables = () => {
+  if (cablesBusy) return;
+  cablesBusy = true;
+  import('./cables.js')
+    .then((m) =>
+      m.startCables({
+        view: () => ({ x: V.x, y: V.y, r: R(), lat, lon, density: snap ? V.d : 0 }),
+        test: (c) => cur().test(c),
+        accent: () => cur().accent,
+        wake: () => {
+          dirty = true;
+        },
+      }),
+    )
+    .then((c) => {
+      cables = c;
+      dirty = true;
+    })
+    .catch((e) => {
+      console.error(e);
+      cablesBusy = false;
+      if (isCable()) $('text').textContent = 'The cable map could not be loaded. Reload to try again.';
+    });
+};
 let sky = null; // satellites module, loaded the first time it is needed
 const openSky = () => {
   loadPhoto();
@@ -304,11 +331,17 @@ ITEMS.forEach((L, j) => {
   b.onclick = () => pick(j);
   $('layers').append(b);
 });
-const lastIn = { aerosol: 0, weather: LAYERS.findIndex((L) => L.group === 'weather'), sat: N + 1 }; // each group reopens on the layer last seen
+const lastIn = {
+  aerosol: 0,
+  weather: LAYERS.findIndex((L) => L.group === 'weather'),
+  sat: N + 1,
+  cable: N + 1 + SATS.length,
+}; // each group reopens on the layer last seen
 for (const [g, n] of [
   ['aerosol', 'Aerosols'],
   ['weather', 'Weather and gases'],
   ['sat', 'Satellites'],
+  ['cable', 'Cables'],
 ]) {
   const b = document.createElement('button');
   b.textContent = n;
@@ -330,8 +363,12 @@ function pick(j, first) {
   $('role').textContent = L.role;
   $('text').textContent = L.text;
   document.body.classList.toggle('sat', isSat());
+  document.body.classList.toggle('cable', isCable());
+  $('key').style.setProperty('--c', L.accent);
   if (sky) sky.show(isSat());
   else if (isSat()) openSky();
+  cables?.close();
+  if (isCable() && !cables) openCables();
   const all = j === N;
   $('scale').className = all ? 'all' : '';
   $('ticks').replaceChildren();
@@ -344,7 +381,7 @@ function pick(j, first) {
       s.style.setProperty('--g', `linear-gradient(90deg,${[0, 64, 128, 192, 255].map((i) => `rgb(${over(q, i)})`)})`);
       $('ticks').append(s);
     });
-  else if (!isSat()) {
+  else if (j < N) {
     const c = $('bar').getContext('2d'),
       im = c.createImageData(1024, 1);
     for (let x = 0; x < 1024; x++) im.data.set([...over(j, x >> 2), 255], x * 4);
@@ -401,7 +438,7 @@ $('time').oninput = (e) => {
 };
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && bare) return setBare(false);
-  if (e.code === 'Space' && !isSat() && !e.target.closest('button, input')) {
+  if (e.code === 'Space' && sel <= N && !e.target.closest('button, input')) {
     e.preventDefault();
     $('play').click();
   }
@@ -517,8 +554,18 @@ function probe() {
     if (mouse) $('gl').style.cursor = sky?.near(...mouse) ? 'pointer' : '';
     return;
   }
-  const p = $('probe'),
-    g = mouse && pickLL(...mouse);
+  const p = $('probe');
+  if (isCable()) {
+    const name = mouse && cables?.label(...mouse);
+    $('gl').style.cursor = name ? 'pointer' : '';
+    p.hidden = !name;
+    if (name) {
+      p.replaceChildren(name);
+      placeProbe();
+    }
+    return;
+  }
+  const g = mouse && pickLL(...mouse);
   if (!g) {
     p.hidden = true;
     return;
@@ -541,7 +588,11 @@ function probe() {
     p.append(r);
   }
   p.hidden = false;
-  const b = p.getBoundingClientRect();
+  placeProbe();
+}
+function placeProbe() {
+  const p = $('probe'),
+    b = p.getBoundingClientRect();
   p.style.left = Math.min(mouse[0] + 16, innerWidth - b.width - 8) + 'px';
   p.style.top = Math.max(8, mouse[1] - b.height - 12) + 'px';
 }
@@ -554,7 +605,7 @@ $('gl').onpointerdown = (e) => {
   vel = [0, 0];
   fly = null;
   pinch = 0;
-  if (e.pointerType !== 'mouse') {
+  if (e.pointerType !== 'mouse' && !isCable()) {
     mouse = [e.clientX, e.clientY];
     probe();
   }
@@ -602,11 +653,13 @@ const up = (e) => {
     e.type === 'pointerup' &&
     down &&
     pts.size === 1 &&
-    isSat() &&
+    (isSat() || isCable()) &&
     Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 8 &&
     e.timeStamp - down[2] < 600
-  )
-    sky?.tap(e.clientX, e.clientY);
+  ) {
+    spinning = false;
+    (isSat() ? sky : cables)?.tap(e.clientX, e.clientY);
+  }
   pts.delete(e.pointerId);
   pinch = 0;
   if (e.timeStamp - last > 80) vel = [0, 0];
@@ -647,7 +700,7 @@ function tick(now) {
   const L = cur();
   const sat = isSat();
   let next = T;
-  if (playing && !sat) {
+  if (playing && sel <= N) {
     next = T + dt * RATE * (tier === 'lo' && sel === N ? 0.5 : 1);
     if (T >= NT - 1) {
       hold += dt;
@@ -730,6 +783,7 @@ function tick(now) {
   if (sat && sky && sky.frame(now, dt, dirty)) dirty = true;
   if (!dirty) return;
   dirty = false;
+  if (isCable()) cables?.draw();
   drew = !snap;
   const d = V.d,
     c = $('gl');
@@ -808,7 +862,7 @@ async function saveView() {
       [picture.width, picture.height] = crop.slice(2);
       const g = picture.getContext('2d');
       g.drawImage(c, ...crop, 0, 0, crop[2], crop[3]);
-      if (isSat()) g.drawImage($('sky'), ...crop, 0, 0, crop[2], crop[3]);
+      if (sel > N) g.drawImage($('sky'), ...crop, 0, 0, crop[2], crop[3]);
       done(picture);
     };
     dirty = true;
@@ -820,38 +874,46 @@ async function saveView() {
     sat = isSat(),
     time = sat && sky ? sky.time() : when[Math.round(T)],
     ramp = (j) => Array.from({ length: 33 }, (_, i) => `rgb(${over(j, Math.min(255, i * 8))})`);
-  const legend = sat
-    ? null
-    : sel === N
-      ? {
-          label: 'Optical depth, zero to the value shown',
-          ramps: LAYERS.flatMap((l, j) =>
-            l.group === 'aerosol' ? [{ colours: ramp(j), ticks: [[0, `${l.name} ${l.max}+`]] }] : [],
-          ),
-        }
-      : {
-          label: L.label,
-          ramps: [
-            {
-              colours: ramp(sel),
-              ticks: L.ticks.map((v) => [
-                ((v - L.min) / (L.max - L.min)) ** (1 / L.power),
-                v === L.max ? v + '+' : String(v),
-              ]),
-            },
-          ],
-        };
+  const legend =
+    sel > N
+      ? null
+      : sel === N
+        ? {
+            label: 'Optical depth, zero to the value shown',
+            ramps: LAYERS.flatMap((l, j) =>
+              l.group === 'aerosol' ? [{ colours: ramp(j), ticks: [[0, `${l.name} ${l.max}+`]] }] : [],
+            ),
+          }
+        : {
+            label: L.label,
+            ramps: [
+              {
+                colours: ramp(sel),
+                ticks: L.ticks.map((v) => [
+                  ((v - L.min) / (L.max - L.min)) ** (1 / L.power),
+                  v === L.max ? v + '+' : String(v),
+                ]),
+              },
+            ],
+          };
   const credit = sat
     ? $('scredit').textContent
-    : 'Data: NASA GMAO GEOS-FP. Night lights: NASA Black Marble 2016. Stars: Hipparcos, d3-celestial.';
+    : isCable()
+      ? 'Dashed lines are estimated routes. ' + $('ccredit').textContent.trim().replace(/\s+/g, ' ')
+      : 'Data: NASA GMAO GEOS-FP. Night lights: NASA Black Marble 2016. Stars: Hipparcos, d3-celestial.';
   const caption = {
     title: sel === N ? 'Aerosols together' : L.name,
-    subtitle: `${dayName(time)} ${time.getUTCFullYear()}, ${hourMinute(time)} UTC`,
+    subtitle: isCable()
+      ? cables?.summary() || ''
+      : `${dayName(time)} ${time.getUTCFullYear()}, ${hourMinute(time)} UTC`,
     legend,
     credit: `${credit} ${location.host}`,
   };
   const all = [0, 0, canvas.width, canvas.height];
-  await savePicture(captioned(canvas, all, caption), fileName(L.id, time.toISOString().slice(0, 16)));
+  await savePicture(
+    captioned(canvas, all, caption),
+    isCable() ? fileName(L.id) : fileName(L.id, time.toISOString().slice(0, 16)),
+  );
 }
 $('snap').onclick = async () => {
   const b = $('snap');

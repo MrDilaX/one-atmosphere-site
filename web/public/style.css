@@ -979,3 +979,59 @@ body.sat #tools {
     height: auto;
   }
 }
+
+/* ---------- submarine cables ---------- */
+#key,
+#ccredit {
+  display: none;
+}
+body.cable #sky,
+body.cable #ccredit {
+  display: block;
+}
+body.cable #clock,
+body.cable #time,
+body.cable #days,
+body.cable #scale,
+body.cable #credit {
+  display: none;
+}
+body.cable #key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  font-size: 14px;
+}
+#key i {
+  display: inline-block;
+  width: 26px;
+  margin-right: 8px;
+  vertical-align: middle;
+  border-top: 2px solid var(--c);
+}
+#key i.guess {
+  border-top-style: dashed;
+}
+#ccredit {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dim);
+  pointer-events: auto;
+}
+#ccredit a {
+  color: inherit;
+}
+@media (max-width: 380px) {
+  #groups {
+    gap: 12px;
+  }
+  #groups button {
+    font-size: 14px;
+  }
+}
+@media (min-aspect-ratio: 1/1) and (max-height: 560px) {
+  body.cable #ccredit {
+    width: 330px;
+  }
+}
