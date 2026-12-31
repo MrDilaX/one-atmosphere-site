@@ -62,7 +62,7 @@ jobs:
           npx wrangler deploy
           echo "${{ steps.data.outputs.window }}" > .deployed
       # Downloads are kept even if a later step fails; .deployed only changes after a successful deploy.
-      - if: always() && steps.ready.outputs.ok && (steps.data.outputs.changed == 'true' || steps.data.outcome == 'failure')
+      - if: always() && steps.ready.outputs.ok && (steps.data.outputs.changed == 'true' || steps.data.outputs.progress == 'true' || steps.data.outcome == 'failure')
         uses: actions/cache/save@v6
         with:
           path: |
